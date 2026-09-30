@@ -6,3 +6,6 @@ dist/
 tools/out/
 tools/cache/
 *.tsbuildinfo
+
+# Vendor model FBXs are reference library's property, not ours (see ATTRIBUTION.md).
+public/vendor/
