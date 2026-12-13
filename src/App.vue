@@ -139,8 +139,6 @@ const {
   appliedPoseId,
   poseError,
   allPremadeScenes,
-  loadGeneratedSceneLibrary,
-  sceneLibraryError,
   poseThumbs,
   allPoseTags,
   visiblePoses,
@@ -204,12 +202,17 @@ const {
   replayTour,
 } = usePosing();
 
+function toggleDraftBone(bone: string) {
+  groupDraftBones.value = groupDraftBones.value.includes(bone)
+    ? groupDraftBones.value.filter((candidate) => candidate !== bone)
+    : [...groupDraftBones.value, bone];
+}
+
 onMounted(() => {
   init();
   loadThumbnails();
   void loadClips();
   refreshSavedScenes();
-  void loadGeneratedSceneLibrary();
 });
 
 onMounted(() => {
@@ -312,7 +315,7 @@ const OVERLAY_TITLES: Record<OverlayName, string> = {
   poses: "Poses",
   hands: "Hand Poses",
   animations: "Animations",
-  scenes: "Premade Scenes",
+  scenes: "Scenes",
   export: "Export",
   camera: "Camera",
   objects: "Scene Objects",
@@ -535,8 +538,8 @@ watch(
       <button
         type="button"
         class="icon-btn"
-        aria-label="Premade Scenes"
-        title="Premade Scenes"
+        aria-label="Scenes"
+        title="Scenes"
         @click="openOverlay('scenes')"
       >
         <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg>
@@ -757,6 +760,7 @@ watch(
           </div>
           <p v-if="handPoseStatus" class="hint">{{ handPoseStatus }}</p>
           <p v-if="handPoseError" class="hint warn">{{ handPoseError }}</p>
+          <p v-if="!visibleHandPoses.length" class="hint">No matching sourced hand poses.</p>
           <div class="pose-grid hand-pose-grid">
             <button
               v-for="pose in visibleHandPoses"
@@ -888,6 +892,7 @@ watch(
           <p v-if="poseError" class="hint warn">{{ poseError }}</p>
           <p v-else-if="clipboardStatus" class="hint">{{ clipboardStatus }}</p>
 
+          <p v-if="!visiblePoses.length" class="hint">No matching sourced poses.</p>
           <div class="pose-grid">
             <button
               v-for="pose in pagedPoses"
@@ -1081,7 +1086,8 @@ watch(
             </div>
           </template>
 
-          <h3 class="sub">Premade</h3>
+          <h3 class="sub">Sourced scenes</h3>
+          <p v-if="!premadeScenes.length" class="hint">No sourced scenes installed.</p>
           <div class="scene-list">
             <button
               v-for="s in premadeScenes"
@@ -1194,11 +1200,7 @@ watch(
               type="button"
               class="tag"
               :class="{ on: groupDraftBones.includes(bone) }"
-              @click="
-                groupDraftBones = groupDraftBones.includes(bone)
-                  ? groupDraftBones.filter((b) => b !== bone)
-                  : [...groupDraftBones, bone]
-              "
+              @click="toggleDraftBone(bone)"
             >
               {{ bone }}
             </button>

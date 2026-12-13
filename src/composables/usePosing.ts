@@ -46,7 +46,7 @@ import {
 } from "../export/Exporter";
 import { exportSceneObj, type SceneObjSource } from "../export/ObjExport";
 import type { ObjExportResult } from "../export/Exporter";
-import { POSE_LIBRARY } from "../pose/PoseLibrary";
+import { sourcedLibrary } from "../library/SourcedLibrary";
 import {
   loadVendorPose,
   loadVendorPoseIndex,
@@ -56,12 +56,6 @@ import {
   type VendorPoseSummary,
 } from "../pose/VendorPoseLibrary";
 import { PoseClipboard, randomPoseIndex } from "../pose/PoseClipboard";
-import {
-  HAND_POSE_LIBRARY,
-  collectHandTags,
-  findHandPose,
-  handPosesForSide,
-} from "../pose/HandPoseLibrary";
 import { canApplyHandPose, missingHandBones, type HandPose } from "../pose/HandPose";
 import type { HandSide } from "../rig/RigContract";
 import {
@@ -128,8 +122,6 @@ import {
   detachPropFromBone,
 } from "../scene/PropAttach";
 import { History, historyShortcut } from "../scene/History";
-import { PREMADE_SCENES, resolvePresetModels } from "../scene/PremadeScenes";
-import { loadGeneratedScenes } from "../scene/GeneratedScenes";
 import {
   loadVendorScene,
   loadVendorSceneIndex,
@@ -380,7 +372,7 @@ export function usePosing() {
   /** Hand poses for the chosen side, filtered by the search box. */
   const visibleHandPoses = computed(() => {
     const needle = handPoseSearch.value.trim().toLowerCase();
-    const pool = handPosesForSide(handSide.value);
+    const pool = sourcedLibrary.hands.filter((pose) => pose.side === handSide.value);
     if (!needle) return pool;
     return pool.filter(
       (p) =>
@@ -389,7 +381,7 @@ export function usePosing() {
     );
   });
 
-  const allHandTags = collectHandTags();
+  const allHandTags = [...new Set(sourcedLibrary.hands.flatMap((hand) => hand.tags))].sort();
 
   /**
    * Apply a hand pose to the active model.
@@ -1294,10 +1286,10 @@ export function usePosing() {
   function vendorThumb(summary: VendorPoseSummary): string | null {
     return vendorPoseThumb(summary);
   }
-  const allPoseTags = computed(() => collectTags(POSE_LIBRARY));
+  const allPoseTags = computed(() => collectTags(sourcedLibrary.poses));
 
   const visiblePoses = computed(() =>
-    filterPoses(POSE_LIBRARY, {
+    filterPoses(sourcedLibrary.poses, {
       search: poseSearch.value,
       tags: poseTagFilter.value,
     }),
@@ -2134,24 +2126,6 @@ export function usePosing() {
     }
   }
 
-  // Phase 7: the generated scene library, fetched once and concatenated onto
-  // the authored premade scenes.
-  const generatedSceneList = shallowRef<readonly SceneState[]>([]);
-  const sceneLibraryError = ref<string | null>(null);
-
-  async function loadGeneratedSceneLibrary(): Promise<void> {
-    try {
-      generatedSceneList.value = await loadGeneratedScenes();
-      sceneLibraryError.value = null;
-    } catch (err) {
-      sceneLibraryError.value = err instanceof Error ? err.message : String(err);
-    }
-  }
-
-  /** Every loadable scene, authored first so curated setups lead the list. */
-  // Legacy scene-library reader for local scene data. Listed separately from the
-  // premade and generated scenes because each row costs a fetch, and a broken
-  // one must not take the other 500-odd rows with it.
   const vendorSceneIndex = shallowRef<readonly VendorSceneSummary[]>([]);
   const vendorSceneError = ref<string | null>(null);
 
@@ -2193,12 +2167,7 @@ export function usePosing() {
       sceneError.value = err instanceof Error ? err.message : String(err);
     }
   }
-  const allPremadeScenes = computed<readonly SceneState[]>(() =>
-    resolvePresetModels(
-      [...PREMADE_SCENES, ...generatedSceneList.value],
-      MODEL_CATALOG.map(({ id }) => id),
-    ),
-  );
+  const allPremadeScenes = computed(() => sourcedLibrary.scenes);
 
   async function loadPremadeScene(name: string): Promise<void> {
     const scene = allPremadeScenes.value.find((s) => s.name === name);
@@ -2617,8 +2586,6 @@ export function usePosing() {
     vendorSceneTags,
     visibleVendorScenes,
     applyVendorScene,
-    loadGeneratedSceneLibrary,
-    sceneLibraryError,
     loadPremadeScene,
     refreshSavedScenes,
     saveCurrentScene,
