@@ -1,40 +1,32 @@
-// The shipped model catalogue.
-//
-// Every entry is a real FBX scraped from the PoseMy.Art CDN by
-// tools/fetch-models.ts and served out of /public/vendor/pose-my-art/. See
-// ATTRIBUTION.md for provenance: these are vendor assets, not CC0.
-//
-// There are no procedurally generated models. Anything that needed a builder
-// at runtime was removed; if a model is in the picker, it is a file on disk.
+// Models are discovered from the developer’s local files, not a vendor catalogue.
 
 import { DEFAULT_LOAD_CONFIG, type ModelLoadConfig } from "./ModelLoadConfig";
-import { VENDOR_CATALOG, type VendorEntry } from "./VendorCatalog";
 import { loadModelFromURL } from "./ModelLoader";
 import * as THREE from "three";
 
-/**
- * A catalogue entry is a load config plus the vendor file it resolves to. The
- * `file` field is what distinguishes a real asset from a config that only
- * carries tuning.
- */
-export interface CatalogEntry extends ModelLoadConfig {
-  file?: string;
+export type CatalogEntry = ModelLoadConfig;
+const localAssets = import.meta.glob<string>(
+  "../local-models/*.{fbx,FBX,glb,GLB}",
+  { eager: true, query: "?url&no-inline", import: "default" },
+);
+
+export function catalogueFromLocalFiles(files: Record<string, string>): CatalogEntry[] {
+  return Object.entries(files).sort(([a], [b]) => a.localeCompare(b)).map(([source, path]) => {
+    const file = source.split("/").at(-1)!;
+    return {
+      ...DEFAULT_LOAD_CONFIG,
+      id: file,
+      name: file.replace(/\.(fbx|glb)$/i, "").replace(/[_-]+/g, " "),
+      family: "Local models",
+      path,
+    };
+  });
 }
 
-/**
- * Every model Poseify ships. Ordered so the picker reads sensibly: realistic
- * humans first, then stylized, then bots, then creatures.
- */
-export const MODEL_CATALOG: readonly CatalogEntry[] = [
-  ...VENDOR_CATALOG.map((v) => v as CatalogEntry),
-];
+export const MODEL_CATALOG: readonly CatalogEntry[] = catalogueFromLocalFiles(localAssets);
 
 export function findModel(id: string): CatalogEntry | undefined {
-  return MODEL_CATALOG.find((m) => m.id === id);
-}
-
-export function isVendorModel(config: ModelLoadConfig): boolean {
-  return typeof (config as VendorEntry).file === "string";
+  return MODEL_CATALOG.find((model) => model.id === id);
 }
 
 export interface InstantiatedModel {
@@ -55,7 +47,7 @@ export async function loadModel(
   options: { renderer?: THREE.WebGLRenderer } = {},
 ): Promise<InstantiatedModel> {
   if (!config.path) {
-    throw new Error(`Model "${config.id}" has no vendor file to load.`);
+    throw new Error(`Model "${config.id}" has no local file to load.`);
   }
 
   const { root } = await loadModelFromURL(config.path, options);

@@ -13,7 +13,6 @@ import {
   MODEL_CATALOG,
   findModel,
   loadModel,
-  isVendorModel,
   type CatalogEntry,
 } from "../models/ModelCatalog";
 import { modelThumbnail } from "../models/ModelThumbnail";
@@ -129,7 +128,7 @@ import {
   detachPropFromBone,
 } from "../scene/PropAttach";
 import { History, historyShortcut } from "../scene/History";
-import { PREMADE_SCENES } from "../scene/PremadeScenes";
+import { PREMADE_SCENES, resolvePresetModels } from "../scene/PremadeScenes";
 import { loadGeneratedScenes } from "../scene/GeneratedScenes";
 import {
   loadVendorScene,
@@ -360,8 +359,6 @@ export function usePosing() {
       m.root.position.x = i * 1.1;
     });
   }
-
-  const hasRemoteModels = MODEL_CATALOG.some(isVendorModel);
 
   function resetPose(): void {
     const posed = models.value.find((m) => m.config.id === activeModelId.value);
@@ -2198,10 +2195,12 @@ export function usePosing() {
       sceneError.value = err instanceof Error ? err.message : String(err);
     }
   }
-  const allPremadeScenes = computed<readonly SceneState[]>(() => [
-    ...PREMADE_SCENES,
-    ...generatedSceneList.value,
-  ]);
+  const allPremadeScenes = computed<readonly SceneState[]>(() =>
+    resolvePresetModels(
+      [...PREMADE_SCENES, ...generatedSceneList.value],
+      MODEL_CATALOG.map(({ id }) => id),
+    ),
+  );
 
   async function loadPremadeScene(name: string): Promise<void> {
     const scene = allPremadeScenes.value.find((s) => s.name === name);
@@ -2450,7 +2449,6 @@ export function usePosing() {
     objectGizmoMode,
     boneNames,
     loadingId,
-    hasRemoteModels,
     attachModeActive,
     attachingProp,
     attachableSelectedProp,

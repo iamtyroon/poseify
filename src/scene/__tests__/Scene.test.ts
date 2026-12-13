@@ -7,8 +7,7 @@ import {
   type SceneState,
 } from "../Scene";
 import { History, historyShortcut } from "../History";
-import { PREMADE_SCENES, findPremadeScene } from "../PremadeScenes";
-import { MODEL_CATALOG } from "../../models/ModelCatalog";
+import { PREMADE_SCENES, findPremadeScene, resolvePresetModels } from "../PremadeScenes";
 import { POSE_LIBRARY } from "../../pose/PoseLibrary";
 import { PROP_CATALOG } from "../../props/PropCatalog";
 
@@ -309,7 +308,6 @@ describe("keyboard shortcuts", () => {
 });
 
 describe("premade scenes", () => {
-  const modelIds = new Set(MODEL_CATALOG.map((m) => m.id));
   const propIds = new Set(PROP_CATALOG.map((p) => p.id));
 
   it("ships at least 30 scenes", () => {
@@ -327,14 +325,14 @@ describe("premade scenes", () => {
     }
   });
 
-  it("references only models that exist", () => {
-    const bad: string[] = [];
-    for (const scene of PREMADE_SCENES) {
-      for (const m of scene.models) {
-        if (!modelIds.has(m.id)) bad.push(`${scene.name}: ${m.id}`);
-      }
-    }
-    expect(bad).toEqual([]);
+  it("adapts premade scenes to local model IDs without changing the originals", () => {
+    const models = ["my-first.fbx", "my-second.glb"];
+    const originals = JSON.stringify(PREMADE_SCENES);
+    const adapted = resolvePresetModels(PREMADE_SCENES, models);
+    expect(adapted).toHaveLength(PREMADE_SCENES.length);
+    expect(adapted.every((scene) => scene.models.every((m) => models.includes(m.id)))).toBe(true);
+    expect(JSON.stringify(PREMADE_SCENES)).toBe(originals);
+    expect(resolvePresetModels(PREMADE_SCENES, [])).toEqual([]);
   });
 
   it("references only props that exist", () => {
