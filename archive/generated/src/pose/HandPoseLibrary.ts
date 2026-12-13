@@ -9,9 +9,9 @@
 // RightHand) is never included - it belongs to the arm chain, and rotating it
 // here would fight the body pose rather than refine the hand.
 
-import type { HandPose } from "./HandPose";
-import { handAnglesToPose, type HandPoseAngles } from "./HandPose";
-import type { HandSide } from "../rig/RigContract";
+import type { HandPose } from "../../../../src/pose/HandPose";
+import { handAnglesToPose, type HandPoseAngles } from "../../../../src/pose/HandPose";
+import type { HandSide } from "../../../../src/rig/RigContract";
 
 interface HandPoseSpec {
   id: string;

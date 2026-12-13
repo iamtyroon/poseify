@@ -1,4 +1,8 @@
-// Legacy generated metadata for old scene and prop references. Entries\n// describe the old integration only; they are not a list of bundled assets\n// or a source/license declaration for any user-supplied prop.\n\nexport interface VendorPropEntry {
+// Legacy generated metadata for old scene and prop references. Entries
+// describe the old integration only; they are not a list of bundled assets
+// or a source/license declaration for any user-supplied prop.
+
+export interface VendorPropEntry {
   id: string;
   name: string;
   family: string;

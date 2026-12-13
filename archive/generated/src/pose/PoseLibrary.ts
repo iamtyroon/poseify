@@ -18,8 +18,8 @@
 // which is the OPPOSITE sign again. The Hips bone never translates, so seated
 // and kneeling poses also carry an explicit root drop.
 
-import type { Pose, PoseAngles } from "./Pose";
-import { anglesToPose, mirrorPose } from "./PoseAuthoring";
+import type { Pose, PoseAngles } from "../../../../src/pose/Pose";
+import { anglesToPose, mirrorPose } from "../../../../src/pose/PoseAuthoring";
 
 interface PoseSpec {
   tags: readonly string[];

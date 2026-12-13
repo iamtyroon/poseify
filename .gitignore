@@ -21,3 +21,4 @@ dev.log
 # names, categories and descriptions, so they carry the same all-rights-reserved
 # terms as the assets themselves and must never be committed. See ATTRIBUTION.md.
 research/extracted/
+/src/local-library/

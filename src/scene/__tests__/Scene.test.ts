@@ -7,8 +7,8 @@ import {
   type SceneState,
 } from "../Scene";
 import { History, historyShortcut } from "../History";
-import { PREMADE_SCENES, findPremadeScene, resolvePresetModels } from "../PremadeScenes";
-import { POSE_LIBRARY } from "../../pose/PoseLibrary";
+import { PREMADE_SCENES, findPremadeScene, resolvePresetModels } from "../../../archive/generated/src/scene/PremadeScenes";
+import { POSE_LIBRARY } from "../../../archive/generated/src/pose/PoseLibrary";
 import { PROP_CATALOG } from "../../props/PropCatalog";
 
 function sampleScene(): SceneState {

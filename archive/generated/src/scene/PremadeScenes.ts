@@ -5,8 +5,8 @@
 // built by hand, and can then be edited and saved.
 
 import { POSE_LIBRARY } from "../pose/PoseLibrary";
-import type { PoseData } from "../posing/PosableSkeleton";
-import { SCENE_FORMAT_VERSION, type SceneState } from "./Scene";
+import type { PoseData } from "../../../../src/posing/PosableSkeleton";
+import { SCENE_FORMAT_VERSION, type SceneState } from "../../../../src/scene/Scene";
 
 interface SceneSpec {
   name: string;

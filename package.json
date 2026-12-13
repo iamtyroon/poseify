@@ -7,14 +7,12 @@
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build && npm run demo:build",
+    "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "clips:build": "vite-node tools/build-clips.ts",
-    "scenes:generate": "vite-node tools/build-scene-library.ts",
-    "demo:build": "vite-node tools/build-demo.ts"
+    "clips:build": "vite-node tools/build-clips.ts"
   },
   "dependencies": {
     "three": "^0.169.0"

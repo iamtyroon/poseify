@@ -6,8 +6,8 @@ import {
   toSceneState,
   validateScene,
   validateScenes,
-} from "../../../tools/generate-scenes";
-import { POSE_LIBRARY, findPoseById } from "../../pose/PoseLibrary";
+} from "../../../archive/generated/tools/generate-scenes";
+import { POSE_LIBRARY, findPoseById } from "../../../archive/generated/src/pose/PoseLibrary";
 import { PROP_CATALOG } from "../../props/PropCatalog";
 
 /**

@@ -12,8 +12,8 @@
 // MIT-licensed: every scene here is composed by this repo's own code from
 // Poseify's own pose and prop libraries.
 
-import type { SceneState } from "../src/scene/Scene";
-import type { GridState, LightState } from "../src/scene/SceneEnvironment";
+import type { SceneState } from "../../../src/scene/Scene";
+import type { GridState, LightState } from "../../../src/scene/SceneEnvironment";
 
 /** One prop placement within a generated scene. */
 export interface PropPlacement {
