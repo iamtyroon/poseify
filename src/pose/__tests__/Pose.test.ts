@@ -8,7 +8,7 @@ import {
   validatePose,
   type Pose,
 } from "../Pose";
-import { POSE_LIBRARY } from "../PoseLibrary";
+import { POSE_LIBRARY } from "../../../archive/generated/src/pose/PoseLibrary";
 import {
   anglesToPose,
   isValidPose,

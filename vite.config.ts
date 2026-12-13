@@ -6,17 +6,22 @@ import { fileURLToPath, URL } from "node:url";
 export default defineConfig(({ command }) => {
   const legacy = fileURLToPath(new URL("./public/reference/library/", import.meta.url));
   const local = fileURLToPath(new URL("./src/local-models/", import.meta.url));
+  const library = fileURLToPath(new URL("./src/local-library/", import.meta.url));
   if (command === "build" && (
     existsSync(legacy) ||
+    (existsSync(library) && readdirSync(library).some((name) => /\.(pose|scene|hand)\.json$/i.test(name))) ||
     (existsSync(local) && readdirSync(local).some((name) => /\.(fbx|glb)$/i.test(name)))
   )) {
     throw new Error(
       "Use a clean checkout to build Poseify for distribution. " +
-      "This checkout contains local model assets that must not be bundled.",
+      "This checkout contains local assets that must not be bundled.",
     );
   }
   return {
     plugins: [vue()],
+    server: {
+      fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/archive/generated/**"] },
+    },
     resolve: {
       alias: {
         "@": fileURLToPath(new URL("./src", import.meta.url)),

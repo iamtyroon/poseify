@@ -16,7 +16,7 @@ import {
   collectHandTags,
   findHandPose,
   handPosesForSide,
-} from "../HandPoseLibrary";
+} from "../../../archive/generated/src/pose/HandPoseLibrary";
 import { ALL_BONES, FULL_PARENTS, HAND_BONES } from "../../rig/RigContract";
 
 /**
