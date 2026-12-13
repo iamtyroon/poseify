@@ -1,24 +1,4 @@
-// The scraped PoseMy.Art pose library: 5,170 real, professionally authored
-// poses with the vendor's own reference thumbnails.
-//
-// ASSET PROVENANCE: the pose rotations, names, categories, descriptions and
-// thumbnails are all PoseMy.Art's own content. NOT MIT, NOT CC0, all rights
-// reserved. They live under public/vendor/pose-my-art/ which is gitignored and
-// fetched by tools/scrape-poses.ts. See ATTRIBUTION.md.
-//
-// WHY THIS IS LAZY
-//
-// The library is 5,170 files / 43 MB, so nothing is bundled and nothing is
-// downloaded up front. The picker loads one small index (metadata only, so
-// search and filtering work with no pose data resident), and fetches the
-// ~8 KB rotation file for a pose only when the artist clicks it.
-//
-// The thumbnails need no rendering at all: the vendor shipped a real
-// reference image per pose, so the picker shows their actual artwork rather
-// than a re-render of our rig. That is both cheaper and more honest, since it
-// shows the pose as it was authored.
-//
-// BONE NAMES
+// Reader for an optional legacy pose-pack format. This module requests an\n// index and individual pose records only from its existing local path; it\n// neither installs a pack nor identifies the source or license of user files.\n//\n// BONE NAMES
 //
 // Vendor bones are namespaced Mixamo names (mixamorigHips) and are converted
 // through the retargeter's own resolver, so a pose lands on exactly the joints

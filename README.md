@@ -27,10 +27,7 @@ a supported humanoid rig. Built-in scene recipes use the figures you add. Older 
 whose IDs no longer match the local filenames will be skipped.
 
 Use a clean checkout for release builds (including Android packaging).
-Production builds stop if they find local FBX/GLB files or the former
-`public/vendor/pose-my-art/` folder, so private or uncleared models aren't
-included by accident. The folder is never automatically removed. An optional
-motion-capture setup is available separately with `npm run clips:build`.
+Production builds exclude private local figures: the build stops if it finds\nlocal FBX/GLB files or files from the retired compatibility setup. It does not\ndelete either. Optional CMU motion capture has a separate setup:\n`npm run clips:build`.
 
 ## Contribute
 

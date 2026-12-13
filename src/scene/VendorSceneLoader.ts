@@ -1,11 +1,4 @@
-// Load a scraped PoseMy.Art premade scene and convert it into Poseify's own
-// scene format.
-//
-// ASSET PROVENANCE: the scene files under /vendor/pose-my-art/scenes/ are
-// PoseMy.Art's own content -- NOT MIT, NOT CC0, all rights reserved. They are
-// gitignored and fetched by tools/scrape-assets.ts. See ATTRIBUTION.md.
-//
-// The two formats have nothing in common, so this is a real translation rather
+// Convert an optional legacy scene format into Poseify's current scene format.\n// This compatibility reader does not fetch a third-party pack or assign\n// provenance to files added separately by a user.\n//\n// The two formats have nothing in common, so this is a real translation rather
 // than a field copy:
 //
 //   vendor .pma                        Poseify SceneState
