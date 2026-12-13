@@ -1221,7 +1221,7 @@ export function usePosing() {
   // its root drop rather than needing the artist to re-pick it.
   const lastPose = shallowRef<Pose | null>(null);
 
-  // Vendor pose library: the creator-approved scrape, fetched once. Kept as a
+  // Legacy pose-library reader: loads a local index on request. Kept as a
   // separate source rather than merged into the local libraries so the picker
   // can show where a pose came from and so a missing vendor payload degrades
   // to the 1,298 local poses instead of emptying the picker.
@@ -1518,7 +1518,7 @@ export function usePosing() {
     }
   }
 
-  // Vendor props: the creator-approved scrape, loaded on demand from FBX. A
+  // Legacy prop reader: loads supplied local FBX files on demand. A
   // separate list from the procedural catalogue so the picker can group them
   // and so a missing asset leaves the built-ins working.
   const vendorPropSearch = ref("");
@@ -2151,7 +2151,7 @@ export function usePosing() {
   }
 
   /** Every loadable scene, authored first so curated setups lead the list. */
-  // Vendor scenes: the creator-approved scrape. Listed separately from the
+  // Legacy scene-library reader for local scene data. Listed separately from the
   // premade and generated scenes because each row costs a fetch, and a broken
   // one must not take the other 500-odd rows with it.
   const vendorSceneIndex = shallowRef<readonly VendorSceneSummary[]>([]);

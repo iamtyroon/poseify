@@ -1,6 +1,6 @@
 ---
 date: 2026-10-02
-method: live browser (both apps) + static analysis of research/raw/app.js
+method: historical comparison of live app behavior and implementation research; not current setup guidance
 supersedes_for: transform/shortcut sections of PARITY.md
 ---
 
@@ -15,7 +15,6 @@ Evidence sources:
 | Side | Source |
 |---|---|
 | PoseMy.Art UI | live accessibility tree, `https://posemy.art/app/?lang=en` |
-| PoseMy.Art behaviour | `research/raw/app.js`, the shipped 1.2 MB bundle |
 | Poseify UI | live accessibility tree, `http://localhost:5173` (dev server) |
 | Poseify behaviour | `src/scene/ObjectState.ts`, `src/composables/usePosing.ts`, `src/App.vue` |
 
