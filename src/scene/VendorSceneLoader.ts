@@ -1,9 +1,4 @@
-// scene format.
-//
-// ASSET PROVENANCE: the scene files under /reference/library/scenes/ are
-// reference library's own content -- NOT MIT, NOT CC0, all rights reserved. They are
-//
-// The two formats have nothing in common, so this is a real translation rather
+// Convert an optional legacy scene format into Poseify's current scene format.\n// This compatibility reader does not fetch a third-party pack or assign\n// provenance to files added separately by a user.\n//\n// The two formats have nothing in common, so this is a real translation rather
 // than a field copy:
 //
 //   vendor .pma                        Poseify SceneState

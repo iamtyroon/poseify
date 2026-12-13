@@ -13,14 +13,7 @@ declaration does not license assets from other creators.
 
 The default checkout contains no 3D model pack. The editor can load local FBX
 and GLB files without uploading them. Local model files are ignored by Git.
-Their permissions depend on their actual source and license, not the name of a
-folder or the license declared for Poseify's code. Include a source and license
-for any asset proposed for redistribution.
-
-Earlier versions referenced assets from [reference library]().
-Its [terms]() apply to materials obtained
-from that service. The current setup does not fetch those assets. This note
-does not make a claim about where any contributor's own local files came from.
+Asset provenance is recorded per pack or file, not inferred from a directory\nname. The MIT code license does not assign a license to user-supplied assets.\nFor any asset distributed with Poseify, document its source and redistribution\nlicense.\n\nreference library is credited in the README as workflow inspiration. The retired\ncompatibility paths are for older imports only. They are not the source of\nfigures added through `src/local-models/`. The current setup does not fetch\nreference library assets.
 
 The optional motion-capture tools use the [CMU Graphics Lab Motion Capture
 Database](https://mocap.cs.cmu.edu/). Check the database's terms separately from
