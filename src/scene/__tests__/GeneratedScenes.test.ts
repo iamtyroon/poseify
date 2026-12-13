@@ -7,7 +7,6 @@ import {
   validateScene,
   validateScenes,
 } from "../../../tools/generate-scenes";
-import { MODEL_CATALOG } from "../../models/ModelCatalog";
 import { POSE_LIBRARY, findPoseById } from "../../pose/PoseLibrary";
 import { PROP_CATALOG } from "../../props/PropCatalog";
 
@@ -22,7 +21,7 @@ import { PROP_CATALOG } from "../../props/PropCatalog";
  */
 
 const catalogue = {
-  models: new Set(MODEL_CATALOG.map((m) => m.id)),
+  models: new Set(["test-figure-one.fbx", "test-figure-two.glb"]),
   poses: new Set(POSE_LIBRARY.map((p) => p.id)),
   props: new Set(PROP_CATALOG.map((p) => p.id)),
 };

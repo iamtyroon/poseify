@@ -408,3 +408,20 @@ export function findPremadeScene(name: string): PremadeScene | undefined {
   return PREMADE_SCENES.find((s) => s.name === name);
 }
 
+
+
+/** Adapt built-in recipes to the models available on this machine. Saved scenes are not changed. */
+export function resolvePresetModels(
+  scenes: readonly SceneState[],
+  modelIds: readonly string[],
+): SceneState[] {
+  const known = new Set(modelIds);
+  if (!modelIds.length) return scenes.filter((scene) => !scene.models.length);
+  return scenes.map((scene) => ({
+    ...scene,
+    models: scene.models.map((model, index) => ({
+      ...model,
+      id: known.has(model.id) ? model.id : modelIds[index % modelIds.length],
+    })),
+  }));
+}

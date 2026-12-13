@@ -1,93 +1,34 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import {
-  MODEL_CATALOG,
-  findModel,
-  isVendorModel,
+  catalogueFromLocalFiles,
   loadModel,
   normaliseToMetres,
 } from "../ModelCatalog";
-import { VENDOR_BASE } from "../VendorCatalog";
 import { DEFAULT_LOAD_CONFIG } from "../ModelLoadConfig";
 
-function dupe(values: readonly (string | undefined)[]): string[] {
-  const seen = new Set<string>();
-  const dupes: string[] = [];
-  for (const v of values) {
-    const s = v ?? "<undefined>";
-    if (seen.has(s)) dupes.push(s);
-    seen.add(s);
-  }
-  return dupes;
-}
-
-describe("model catalogue", () => {
-  it("gives every model a vendor file to load", () => {
-    expect(MODEL_CATALOG.length).toBeGreaterThan(0);
-    for (const config of MODEL_CATALOG) {
-      expect(isVendorModel(config)).toBe(true);
-      expect(config.path).toBeTruthy();
-      expect(config.path!.startsWith(`${VENDOR_BASE}/`)).toBe(true);
-    }
+describe("local model catalogue", () => {
+  it("starts empty without local assets", () => {
+    expect(catalogueFromLocalFiles({})).toEqual([]);
   });
 
-  it("has no duplicate ids", () => {
-    expect(dupe(MODEL_CATALOG.map((m) => m.id))).toEqual([]);
-  });
-
-  it("has no duplicate paths among the vendor models", () => {
-    const paths = MODEL_CATALOG.filter((m) => m.path).map((m) => m.path);
-    expect(dupe(paths)).toEqual([]);
-  });
-
-  it("gives every model a name, family and tags", () => {
-    for (const config of MODEL_CATALOG) {
-      expect(config.name.length).toBeGreaterThan(0);
-      expect(config.family.length).toBeGreaterThan(0);
-      expect(Array.isArray(config.tags)).toBe(true);
-    }
-  });
-
-  it("marks the models without a humanoid rig as not exportable", () => {
-    // Mermaids, werewolf and horse cannot satisfy the 20-bone contract, so
-    // OBJ export is disabled for them. The CSV's `exportable` column says the
-    // same thing. zombie_alien is deliberately excluded: it does resolve the
-    // contract (verified by tools/verify-models.ts) and the CSV exports it.
-    const nonHuman = ["female_mermaid", "male_mermaid", "werewolf", "horse"];
-    for (const id of nonHuman) {
-      const config = findModel(id);
-      expect(config, `${id} should be in the catalogue`).toBeDefined();
-      expect(config!.exportable, `${id} should not be exportable`).toBe(false);
-    }
-  });
-
-  it("keeps exportable set on every model that does resolve the contract", () => {
-    for (const m of MODEL_CATALOG) {
-      if (m.exportable) continue;
-      expect(["female_mermaid", "male_mermaid", "werewolf", "horse"]).toContain(
-        m.id,
-      );
-    }
-  });
-
-  it("ships enough humanoids and stylized figures to pose with", () => {
-    const poseable = MODEL_CATALOG.filter(
-      (m) => m.family === "human" || m.family === "stylized",
-    );
-    expect(poseable.length).toBeGreaterThanOrEqual(10);
-  });
-
-  it("finds a model by id and returns undefined for an unknown id", () => {
-    const first = MODEL_CATALOG[0];
-    expect(findModel(first.id)?.id).toBe(first.id);
-    expect(findModel("definitely-not-a-model")).toBeUndefined();
+  it("uses local file URLs and stable IDs without assuming provenance", () => {
+    const choices = catalogueFromLocalFiles({
+      "../local-models/artist_figure.fbx": "/src/local-models/artist_figure.fbx",
+      "../local-models/artist_figure.GLB": "/src/local-models/artist_figure.GLB",
+    });
+    expect(choices).toHaveLength(2);
+    expect(choices.find((model) => model.id === "artist_figure.fbx")).toMatchObject({
+      name: "artist figure", family: "Local models", path: "/src/local-models/artist_figure.fbx",
+    });
+    expect(new Set(choices.map((model) => model.id)).size).toBe(2);
   });
 });
 
 describe("loadModel", () => {
-  it("rejects a config with no vendor path instead of building an empty model", async () => {
+  it("rejects a config with no local path instead of building an empty model", async () => {
     const bogus = { ...DEFAULT_LOAD_CONFIG, id: "bogus", name: "Bogus" };
-    await expect(loadModel(bogus)).rejects.toThrow(/no vendor file/i);
+    await expect(loadModel(bogus)).rejects.toThrow(/no local file/i);
   });
 });
 

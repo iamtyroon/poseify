@@ -1,22 +1,36 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import { existsSync, readdirSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 
-export default defineConfig({
-  plugins: [vue()],
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+export default defineConfig(({ command }) => {
+  const legacy = fileURLToPath(new URL("./public/vendor/pose-my-art/", import.meta.url));
+  const local = fileURLToPath(new URL("./src/local-models/", import.meta.url));
+  if (command === "build" && (
+    existsSync(legacy) ||
+    (existsSync(local) && readdirSync(local).some((name) => /\.(fbx|glb)$/i.test(name)))
+  )) {
+    throw new Error(
+      "Use a clean checkout to build Poseify for distribution. " +
+      "This checkout contains local model assets that must not be bundled.",
+    );
+  }
+  return {
+    plugins: [vue()],
+    resolve: {
+      alias: {
+        "@": fileURLToPath(new URL("./src", import.meta.url)),
+      },
     },
-  },
-  build: {
-    target: "es2022",
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          three: ["three"],
+    build: {
+      target: "es2022",
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            three: ["three"],
+          },
         },
       },
     },
-  },
+  };
 });
