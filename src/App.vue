@@ -79,7 +79,6 @@ const {
   visibleHandPoses,
   vendorSceneIndex,
   vendorPoseIndex,
-  loadVendorPoseLibrary,
   vendorPoseError,
   vendorPoseTags,
   visibleVendorPoses,
@@ -91,7 +90,6 @@ const {
   visibleVendorProps,
   vendorPropThumb,
   addVendorProp,
-  loadVendorSceneLibrary,
   vendorSceneError,
   vendorSceneTags,
   visibleVendorScenes,
@@ -212,8 +210,6 @@ onMounted(() => {
   void loadClips();
   refreshSavedScenes();
   void loadGeneratedSceneLibrary();
-  void loadVendorPoseLibrary();
-  void loadVendorSceneLibrary();
 });
 
 onMounted(() => {
@@ -813,6 +809,9 @@ watch(
         </div>
         <!-- Models -->
         <div v-if="activeOverlay === 'models'" class="overlay-pane">
+          <p v-if="!catalog.length" class="hint">
+            No local models yet. See the README for adding your own rigged FBX or GLB files.
+          </p>
           <div v-for="[family, items] in groups" :key="family" class="group">
             <h3>{{ family }}</h3>
             <div class="tile-grid">

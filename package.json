@@ -12,7 +12,6 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "models:verify": "vite-node tools/verify-models.ts",
     "clips:build": "vite-node tools/build-clips.ts",
     "scenes:generate": "vite-node tools/build-scene-library.ts",
     "demo:build": "vite-node tools/build-demo.ts"
@@ -31,7 +30,3 @@
     "vue-tsc": "^2.1.10"
   }
 }
-
-
-
-

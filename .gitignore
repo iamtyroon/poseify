@@ -10,7 +10,8 @@ tools/cache/
 # CMU mocap source files (hundreds of MB, refetched by `npm run clips:build`).
 tools/cache/cmu/
 
-# Vendor model FBXs are reference library's property, not ours (see ATTRIBUTION.md).
+# Local asset directories are not tracked. Keep source model files private.
+src/local-models/
 public/vendor/
 
 # Local dev-server log, written by `npm run dev`.
