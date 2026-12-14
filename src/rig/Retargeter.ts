@@ -9,8 +9,16 @@ import {
   validateSkeleton,
   type ValidationResult,
 } from "./RigContract";
+import { inferRig } from "./RigInference";
 
-export type MatchStrategy = "exact" | "alias" | "heuristic";
+/**
+ * Where skeleton structure beats a name match (e.g. "root" is not the hips).
+ * Neck and Head are not here: helper bones beside them (OpenPose markers)
+ * make structure the weaker signal there, so inference only fills gaps.
+ */
+const TRUNK = new Set(["Hips", "Spine", "Spine1", "Spine2"]);
+
+export type MatchStrategy = "exact" | "alias" | "inferred" | "heuristic";
 
 export interface BoneMatch {
   contractName: string;
@@ -377,6 +385,20 @@ export function retargetSkeleton(
       strategy: "alias",
       length: boneLength(bone),
     });
+  }
+
+  // Tier 2b: naming conventions beyond Mixamo, plus the trunk read from the
+  // skeleton's shape. Fills gaps, and corrects trunk aliases the shape
+  // contradicts; never overrides an exact match.
+  for (const [name, bone] of inferRig(sources)) {
+    if (!required.includes(name)) continue;
+    const current = matches.get(name);
+    if (current?.bone === bone || current?.strategy === "exact") continue;
+    if (current && !TRUNK.has(name)) continue;
+    if (consumed.has(bone)) continue;
+    if (current) consumed.delete(current.bone);
+    consumed.add(bone);
+    matches.set(name, { contractName: name, bone, strategy: "inferred", length: boneLength(bone) });
   }
 
   // Tier 3: heuristic.
