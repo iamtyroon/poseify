@@ -47,4 +47,24 @@ describe("JointHandles", () => {
     expect(mesh("Spine").children).toHaveLength(0);
     expect(mesh("LeftHandIndex1").children).toHaveLength(0);
   });
+
+  it("picks the handle under the pointer, not one nearer the camera", () => {
+    const handles = new JointHandles();
+    handles.setSkeleton(fakeSkeleton());
+    handles.setVisible(true);
+    const camera = new THREE.PerspectiveCamera(50, 1.6, 0.01, 100);
+    camera.position.set(0, 1.3, 2);
+    camera.lookAt(0, 1.3, 0);
+    camera.updateMatrixWorld(true);
+    const at = (name: string, dx = 0) => {
+      const p = handles.object.getObjectByName(`JointHandle:${name}`)!.getWorldPosition(new THREE.Vector3());
+      const ndc = p.project(camera);
+      const r = new THREE.Raycaster();
+      r.setFromCamera(new THREE.Vector2(ndc.x + dx, ndc.y), camera);
+      return handles.pickBone(r);
+    };
+    expect(at("Spine")).toBe("Spine");
+    expect(at("Hips")).toBe("Hips");
+    expect(at("Hips", 0.5)).toBeNull();
+  });
 });

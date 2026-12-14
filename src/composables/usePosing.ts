@@ -4,7 +4,6 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import * as THREE from "three";
 import { Viewport } from "../renderer/Viewport";
 import {
-  DEFAULT_PICK_RADIUS,
   PoseController,
   type InteractionMode,
 } from "../posing/PoseController";
@@ -954,12 +953,29 @@ export function usePosing() {
       if (attachModeFor.value !== null) {
         const handles = jointHandles.value;
         if (!handles) return true;
-        attachPendingPropToBone(handles.pickBone(raycaster, DEFAULT_PICK_RADIUS));
+        attachPendingPropToBone(handles.pickBone(raycaster));
+        return true;
+      }
+
+      // A visible handle is drawn on top, so it wins over the mesh: it picks by
+      // its drawn size (the whole hips ball is a target) and works where it
+      // overhangs the silhouette (toes, fingertips).
+      const handleHit = jointHandles.value?.pickBone(raycaster);
+      if (handleHit && controller.value?.attachedSkeleton) {
+        controller.value.selectBone(handleHit);
         return true;
       }
 
       const objects = selectableObjects();
       const hit = raycaster.intersectObjects(objects.map((object) => object.root), true)[0];
+      // Hidden handles: a click on empty space just past a fingertip or toe
+      // joint still selects that joint rather than deselecting the model.
+      // Only on a miss, so a prop held in the hand stays clickable.
+      const jointHit = hit ? null : controller.value?.pickBone(event);
+      if (jointHit && controller.value?.attachedSkeleton) {
+        controller.value.selectBone(jointHit);
+        return true;
+      }
       const selected = hit
         ? objects.find(({ root }) => {
             let node: THREE.Object3D | null = hit.object;

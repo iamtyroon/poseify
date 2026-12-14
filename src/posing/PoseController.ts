@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PosableSkeleton } from "./PosableSkeleton";
+import { pickOnScreen } from "./JointHandles";
 
 export type InteractionMode = "fk" | "ik";
 
@@ -15,7 +16,8 @@ export interface BonePickOptions {
   pickRadius?: number;
 }
 
-export const DEFAULT_PICK_RADIUS = 0.06;
+/** Click tolerance around an unmarked joint, in NDC y units (~10px on a 700px view). */
+export const DEFAULT_PICK_RADIUS = 0.03;
 
 /**
  * Raycasts against bones and drives a TransformControls gizmo.
@@ -154,7 +156,7 @@ export class PoseController {
   onViewportClick: ((event: PointerEvent) => boolean | void) | null = null;
 
   /** Nearest contract bone to the pointer ray, or null. */
-  private pickBone(e: PointerEvent): string | null {
+  pickBone(e: PointerEvent): string | null {
     if (!this.skeleton) return null;
     const rect = this.domElement.getBoundingClientRect();
     this.pointer.set(
@@ -162,25 +164,14 @@ export class PoseController {
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
-
-    let best: { name: string; distance: number } | null = null;
-    const worldPos = new THREE.Vector3();
-    const projected = new THREE.Vector3();
-
-    for (const name of this.skeleton.getBoneNames()) {
-      const bone = this.skeleton.getBone(name);
-      if (!bone) continue;
-      bone.getWorldPosition(worldPos);
-      projected.copy(worldPos).project(this.camera);
-      if (projected.z > 1) continue;
-      const distance = this.raycaster.ray.distanceToPoint(worldPos);
-      // Screen-ish tolerance so picking feels the same at any zoom level.
-      const tolerance = this.pickRadius * (distance / 10 + 0.5);
-      if (distance < tolerance && (!best || distance < best.distance)) {
-        best = { name, distance };
-      }
-    }
-    return best?.name ?? null;
+    const skeleton = this.skeleton;
+    const targets = skeleton.getBoneNames().flatMap((name) => {
+      const bone = skeleton.getBone(name);
+      return bone ? [{ name, position: bone.getWorldPosition(new THREE.Vector3()), radius: 0 }] : [];
+    });
+    // Same screen-space rule as the visible handles, so hidden-handle picking
+    // does not drift to a neighbouring joint nearer the camera.
+    return pickOnScreen(this.raycaster, targets, this.pickRadius);
   }
 
   dispose(): void {

@@ -32,6 +32,8 @@ const BACKPLATE_BONE = /^(Hips|(Left|Right)(Arm|ForeArm|Leg|Foot))$/;
 /** Finger joints sit ~1.5cm apart, so their dots shrink below the wrist's. */
 const FINGER_BONE = /^(Left|Right)Hand\D+\d$/;
 const FINGER_SCALE = 0.6;
+/** Extra hit margin around a handle, in NDC y units (~5px on a 700px view). */
+const PICK_SLACK = 0.015;
 /** Backplate width as a multiple of the handle radius. */
 const BACKPLATE_SCALE = 3.4;
 
@@ -44,6 +46,49 @@ export interface JointHandlesOptions {
    * pelvis on every figure.
    */
   exclude?: readonly string[];
+}
+
+export interface ScreenTarget {
+  name: string;
+  /** World position. */
+  position: THREE.Vector3;
+  /** World radius of what is drawn there; 0 for an invisible joint. */
+  radius: number;
+}
+
+/**
+ * Target under the pointer, or null.
+ *
+ * Measured on screen, not in world space: a world-space ray distance favours
+ * targets nearer the camera and let a click on one finger select the next.
+ * A target is hit within its projected radius plus `slack` (NDC y units);
+ * among overlapping hits the nearest centre wins.
+ */
+export function pickOnScreen(
+  raycaster: THREE.Raycaster,
+  targets: Iterable<ScreenTarget>,
+  slack: number,
+): string | null {
+  const camera = raycaster.camera;
+  const aspect = (camera as THREE.PerspectiveCamera).aspect ?? 1;
+  // Any point along the ray projects to the pointer's NDC position.
+  const pointer = raycaster.ray.at(1, new THREE.Vector3()).project(camera);
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  const centre = new THREE.Vector3();
+  const edge = new THREE.Vector3();
+  let best: { name: string; distance: number } | null = null;
+  for (const { name, position, radius: worldRadius } of targets) {
+    edge.copy(position).addScaledVector(right, worldRadius).project(camera);
+    centre.copy(position).project(camera);
+    if (centre.z > 1) continue;
+    // NDC x scaled by aspect so distances are in the same units as y.
+    const radius = Math.abs(edge.x - centre.x) * aspect;
+    const distance = Math.hypot((pointer.x - centre.x) * aspect, pointer.y - centre.y);
+    if (distance < radius + slack && (!best || distance < best.distance)) {
+      best = { name, distance };
+    }
+  }
+  return best?.name ?? null;
 }
 
 /**
@@ -220,34 +265,16 @@ export class JointHandles {
     return total > 0 ? total : FALLBACK_TORSO;
   }
 
-  /**
-   * Nearest handle to the pointer ray, or null.
-   *
-   * Same distance rule as PoseController.pickBone, plus the handle's own radius
-   * so a large hips handle is easier to hit than a small toe handle.
-   */
-  pickBone(
-    raycaster: THREE.Raycaster,
-    pickRadius: number,
-  ): string | null {
+  /** Handle under the pointer, or null. See pickOnScreen. */
+  pickBone(raycaster: THREE.Raycaster): string | null {
     if (!this.skeleton || !this.visible) return null;
-    let best: { name: string; distance: number } | null = null;
-    const worldPos = new THREE.Vector3();
-    const projected = new THREE.Vector3();
+    const targets: ScreenTarget[] = [];
     for (const child of this.group.children) {
-      const mesh = child as THREE.Mesh;
-      const name = mesh.userData.boneName as string | undefined;
+      const name = child.userData.boneName as string | undefined;
       if (!name) continue;
-      mesh.getWorldPosition(worldPos);
-      projected.copy(worldPos).project(raycaster.camera);
-      if (projected.z > 1) continue;
-      const distance = raycaster.ray.distanceToPoint(worldPos);
-      const tolerance = pickRadius * (distance / 10 + 0.5) + mesh.scale.x;
-      if (distance < tolerance && (!best || distance < best.distance)) {
-        best = { name, distance };
-      }
+      targets.push({ name, position: child.getWorldPosition(new THREE.Vector3()), radius: child.scale.x });
     }
-    return best?.name ?? null;
+    return pickOnScreen(raycaster, targets, PICK_SLACK);
   }
 
   private clear(): void {
