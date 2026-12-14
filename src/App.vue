@@ -5,6 +5,7 @@ import { HAND_BONES } from "./rig/RigContract";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { usePosing } from "./composables/usePosing";
 import type { CatalogEntry } from "./models/ModelCatalog";
+import { DEFAULT_LOAD_CONFIG } from "./models/ModelLoadConfig";
 import { SHORTCUT_HELP } from "./prefs/Shortcuts";
 import { isHidden, isLocked } from "./scene/ObjectState";
 import { PASS_LABELS, type RenderPass } from "./export/RenderPasses";
@@ -239,6 +240,29 @@ async function addModel(config: CatalogEntry): Promise<void> {
 function captureViewport(): void {
   const shot = takeScreenshot();
   if (shot) download("poseify-viewport.png", shot);
+}
+
+const modelFileInput = ref<HTMLInputElement | null>(null);
+
+/**
+ * Pose a user's own rigged FBX/GLB. It goes through the same load and
+ * retarget path as the catalogue, so its joints are found the same way.
+ */
+function onModelFile(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  void addModel({
+    ...DEFAULT_LOAD_CONFIG,
+    id: `upload:${file.name}:${Date.now()}`,
+    name: file.name.replace(/\.(fbx|glb)$/i, ""),
+    family: "Uploaded",
+    // The fragment carries the extension the loader picks its format from;
+    // blob fetches ignore it. ponytail: the URL lives for the session, so a
+    // saved scene cannot reopen an upload; persist the file to add that.
+    path: `${URL.createObjectURL(file)}#${file.name}`,
+  });
 }
 
 const imageFileInput = ref<HTMLInputElement | null>(null);
@@ -535,6 +559,13 @@ watch(
   <div class="app">
     <div ref="mount" class="viewport"></div>
 
+    <input
+      ref="modelFileInput"
+      type="file"
+      accept=".fbx,.glb"
+      hidden
+      @change="onModelFile"
+    />
     <input
       ref="imageFileInput"
       type="file"
@@ -847,6 +878,7 @@ watch(
         </div>
         <!-- Models -->
         <div v-if="activeOverlay === 'models'" class="overlay-pane">
+          <button type="button" class="head-btn" title="Load your own rigged .fbx or .glb; its joints are detected automatically" @click="modelFileInput?.click()">Upload rigged model</button>
           <p v-if="!catalog.length" class="hint">
             No models available. See the README to add your own rigged FBX or GLB files.
           </p>
