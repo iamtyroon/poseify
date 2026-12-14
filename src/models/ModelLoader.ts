@@ -41,12 +41,41 @@ export function setDecoderPaths(paths: {
 let dracoLoader: DRACOLoader | null = null;
 let ktx2Loader: KTX2Loader | null = null;
 
-function restoreSkinBindPose(root: THREE.Object3D): void {
-  const skeletons = new Set<THREE.Skeleton>();
+/**
+ * Put every skeleton back in the pose its mesh was bound in.
+ *
+ * Not three's Skeleton.pose(): that treats the inverse bind matrices as world
+ * transforms, which only holds when the mesh's bind matrix is its world
+ * transform and the skeleton's parent node is untransformed. Blender exports
+ * break both (the armature node carries the -90 deg axis fix and a x100
+ * scale), and pose() then stands the horse on its tail at 100x size. Here each
+ * bone's bind transform goes through the mesh's own bind space and is made
+ * local to whatever the real parent is.
+ */
+export function restoreSkinBindPose(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const done = new Set<THREE.Skeleton>();
   root.traverse((object) => {
-    if (object instanceof THREE.SkinnedMesh) skeletons.add(object.skeleton);
+    if (!(object instanceof THREE.SkinnedMesh) || done.has(object.skeleton)) return;
+    const { skeleton } = object;
+    done.add(skeleton);
+    const bindToWorld = object.matrixWorld.clone().multiply(object.bindMatrixInverse);
+    const world = new Map<THREE.Object3D, THREE.Matrix4>(
+      skeleton.bones.map((bone, i) => [
+        bone,
+        bindToWorld.clone().multiply(skeleton.boneInverses[i].clone().invert()),
+      ]),
+    );
+    const depth = (o: THREE.Object3D): number => (o.parent ? depth(o.parent) + 1 : 0);
+    for (const bone of [...skeleton.bones].sort((a, b) => depth(a) - depth(b))) {
+      const parentWorld = (bone.parent && world.get(bone.parent)) ?? bone.parent?.matrixWorld;
+      const local = parentWorld
+        ? parentWorld.clone().invert().multiply(world.get(bone)!)
+        : world.get(bone)!;
+      local.decompose(bone.position, bone.quaternion, bone.scale);
+      bone.updateMatrixWorld(true);
+    }
   });
-  for (const skeleton of skeletons) skeleton.pose();
   root.updateMatrixWorld(true);
 }
 
