@@ -67,6 +67,33 @@ describe("normaliseToMetres", () => {
     expect(height).toBeCloseTo(1.75, 6);
   });
 
+  it("keeps a skin whose armature is in different units from its mesh", () => {
+    // The horse FBX: mesh geometry in metres, armature scaled x100. Re-binding
+    // after the rescale collapsed the skin to a point.
+    const root = new THREE.Group();
+    const geometry = new THREE.BoxGeometry(1, 2, 1).translate(0, 1, 0);
+    const count = geometry.getAttribute("position").count;
+    geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(new Array(count * 4).fill(0), 4));
+    geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(new Array(count).fill([1, 0, 0, 0]).flat(), 4));
+    const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+    const armature = new THREE.Group();
+    armature.scale.setScalar(100);
+    const bone = new THREE.Bone();
+    armature.add(bone);
+    root.add(mesh, armature);
+    root.updateMatrixWorld(true);
+    // Bind so the skinned result is 100x the raw geometry: ~200 units tall.
+    mesh.bind(new THREE.Skeleton([bone]), new THREE.Matrix4());
+    mesh.skeleton.boneInverses[0] = new THREE.Matrix4();
+
+    normaliseToMetres(root);
+    root.updateMatrixWorld(true);
+    mesh.skeleton.update();
+    // Top of the box, skinned into world space: ~1.75 m, not a collapsed dot.
+    const top = mesh.applyBoneTransform(0, new THREE.Vector3(0, 2, 0)).applyMatrix4(mesh.matrixWorld);
+    expect(top.y).toBeGreaterThan(1);
+  });
+
   it("returns 1 for an empty model rather than dividing by zero", () => {
     expect(normaliseToMetres(new THREE.Group())).toBe(1);
   });

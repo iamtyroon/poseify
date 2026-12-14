@@ -120,12 +120,13 @@ export function normaliseToMetres(
 
   root.updateMatrixWorld(true);
 
-  // Recompute bind state so the deformation matches the new scale.
+  // Attached mode skins straight into world space from the bone matrices, so
+  // scaling mesh and armature together already scales the deformation. Do not
+  // re-bind: that recomputes the bind from the *mesh* transform and drops any
+  // unit conversion the rig carries between geometry and armature (the horse
+  // FBX's armature is x100 its mesh), collapsing the skin to a point.
   root.traverse((o) => {
-    if (o instanceof THREE.SkinnedMesh && o.skeleton) {
-      o.bindMode = THREE.AttachedBindMode;
-      o.bind(o.skeleton);
-    }
+    if (o instanceof THREE.SkinnedMesh && o.skeleton) o.bindMode = THREE.AttachedBindMode;
   });
 
   return scale;

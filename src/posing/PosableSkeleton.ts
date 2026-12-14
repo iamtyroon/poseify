@@ -431,14 +431,20 @@ export class PosableSkeleton {
 
     // Appending bones leaves boneMatrices too short (it is sized at
     // construction), which throws inside Skeleton.update() and silently drops
-    // the whole figure from the render. Reallocate and recompute.
+    // the whole figure from the render. Reallocate it.
+    //
+    // Only the appended IK targets get new inverses. The authored ones come
+    // from the file and match the mesh's bind; recomputing them from the
+    // current bone transforms (calculateInverses) is only correct if the mesh
+    // was re-bound at the same scale, and models are no longer re-bound after
+    // unit normalisation, so it skewed every skin by the cm->m factor.
     mesh.skeleton.boneMatrices = new Float32Array(skeletonBones.length * 16);
-    for (let i = 0; i < skeletonBones.length; i++) {
-      mesh.skeleton.boneInverses[i] =
-        mesh.skeleton.boneInverses[i] ?? new THREE.Matrix4();
-    }
+    const authored = Math.min(mesh.skeleton.boneInverses.length, skeletonBones.length);
     mesh.skeleton.boneInverses.length = skeletonBones.length;
-    mesh.skeleton.calculateInverses();
+    for (let i = authored; i < skeletonBones.length; i++) {
+      skeletonBones[i].updateWorldMatrix(true, false);
+      mesh.skeleton.boneInverses[i] = skeletonBones[i].matrixWorld.clone().invert();
+    }
 
     this.ikEnabled = true;
   }
