@@ -27,6 +27,7 @@ import { sceneModelPoseifyId } from "./SceneModelMap";
 import {
   SCENE_FORMAT_VERSION,
   emptyScene,
+  type ObjectTransform,
   type SceneModel,
   type SceneProp,
   type SceneState,
@@ -58,6 +59,11 @@ interface VendorObject {
   isImage?: boolean;
   isDeleted?: boolean;
   isHidden?: boolean;
+  /** A group object: its transform is the parent of every member's. */
+  isGroup?: boolean;
+  sceneID?: number;
+  /** The group this object belongs to, or 0 for none. */
+  groupSceneID?: number;
   modelOrPropID?: number | null;
   bones?: VendorBone[] | null;
   position?: { x?: number; y?: number; z?: number };
@@ -274,6 +280,47 @@ export interface VendorSceneConversion {
 }
 
 /**
+ * Objects can sit in a group whose own transform is their parent's (243
+ * library groups carry one; groups can nest). Compose a member's transform
+ * with its group chain into the scene space Poseify places objects in.
+ */
+function groupedTransforms(objects: VendorObject[]): (obj: VendorObject, local: ObjectTransform) => { transform: ObjectTransform; hidden: boolean } {
+  const groups = new Map(objects.filter((o) => o?.isGroup && o.sceneID !== undefined).map((o) => [o.sceneID!, o]));
+  const world = new Map<number, { matrix: THREE.Matrix4; hidden: boolean }>();
+  const groupWorld = (id: number, seen = new Set<number>()): { matrix: THREE.Matrix4; hidden: boolean } => {
+    const cached = world.get(id);
+    if (cached) return cached;
+    const group = groups.get(id);
+    if (!group || seen.has(id)) return { matrix: new THREE.Matrix4(), hidden: false };
+    seen.add(id);
+    const parent = group.groupSceneID ? groupWorld(group.groupSceneID, seen) : { matrix: new THREE.Matrix4(), hidden: false };
+    const local = new THREE.Matrix4().compose(
+      new THREE.Vector3(...vec3(group.position, [0, 0, 0]).map((n) => n * CM_TO_M)),
+      new THREE.Quaternion(...eulerToQuat(group.rotation)),
+      new THREE.Vector3(...vec3(group.scale, [1, 1, 1])),
+    );
+    const result = { matrix: parent.matrix.clone().multiply(local), hidden: parent.hidden || !!group.isHidden || !!group.isDeleted };
+    world.set(id, result);
+    return result;
+  };
+  return (obj, local) => {
+    if (!obj.groupSceneID || !groups.has(obj.groupSceneID)) return { transform: local, hidden: false };
+    const group = groupWorld(obj.groupSceneID);
+    const position = new THREE.Vector3();
+    const rotation = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    group.matrix
+      .clone()
+      .multiply(new THREE.Matrix4().compose(new THREE.Vector3(...local.position), new THREE.Quaternion(...local.rotation), new THREE.Vector3(...local.scale)))
+      .decompose(position, rotation, scale);
+    return {
+      transform: { position: position.toArray(), rotation: rotation.toArray() as [number, number, number, number], scale: scale.toArray() },
+      hidden: group.hidden,
+    };
+  };
+}
+
+/**
  * Convert a decoded vendor scene into Poseify's format.
  *
  * `name` is used for the scene title because the vendor file itself carries no
@@ -292,6 +339,7 @@ export function convertVendorScene(
   // Deleted objects are how the vendor app models "removed but remembered";
   // a restored scene must not resurrect them.
   const live = objects.filter((o) => o && !o.isDeleted);
+  const inGroup = groupedTransforms(objects);
 
   for (const obj of live) {
     if (obj.isLight || obj.isImage) continue;
@@ -319,8 +367,10 @@ export function convertVendorScene(
           rotation: eulerToQuat(obj.rotation),
           scale: vec3(obj.scale, [1, 1, 1]),
         },
-        state: obj.isHidden ? { hidden: true } : undefined,
       };
+      const placed = inGroup(obj, model.transform);
+      model.transform = placed.transform;
+      model.state = obj.isHidden || placed.hidden ? { hidden: true } : undefined;
       scene.models.push(model);
       continue;
     }
@@ -361,8 +411,10 @@ export function convertVendorScene(
             number,
           ],
         },
-        state: obj.isHidden ? { hidden: true } : undefined,
       };
+      const placed = inGroup(obj, prop.transform);
+      prop.transform = placed.transform;
+      prop.state = obj.isHidden || placed.hidden ? { hidden: true } : undefined;
       scene.props.push(prop);
       continue;
     }

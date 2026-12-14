@@ -88,3 +88,30 @@ describe("convertVendorScene author-uploaded props", () => {
     expect(scene.props[0].transform.scale[0]).toBeCloseTo(0.84);
   });
 });
+
+describe("convertVendorScene groups", () => {
+  it("places a group member through its group's transform", () => {
+    // The group lifts and turns its members; ignoring it sank a figure 0.36 m.
+    const { scene } = convertVendorScene(
+      {
+        sceneObjects: {
+          g: { isGroup: true, sceneID: 17, position: { x: 0, y: 35, z: 0 }, rotation: { x: 0, y: Math.PI / 2, z: 0 } },
+          p: { ...prop(144, 100), groupSceneID: 17 },
+        },
+      },
+      "group",
+    );
+    const [x, y, z] = scene.props[0].transform.position;
+    expect(y).toBeCloseTo(0.35);
+    expect(x).toBeCloseTo(0);
+    expect(z).toBeCloseTo(-1);
+  });
+
+  it("hides the members of a hidden group", () => {
+    const { scene } = convertVendorScene(
+      { sceneObjects: { g: { isGroup: true, sceneID: 3, isHidden: true }, p: { ...prop(144, 100), groupSceneID: 3 } } },
+      "hidden group",
+    );
+    expect(scene.props[0].state?.hidden).toBe(true);
+  });
+});
