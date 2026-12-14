@@ -19,14 +19,34 @@ describe("PosableSkeleton - construction", () => {
     }
   });
 
-  it("throws on a mesh with no bones rather than half-working", () => {
+  it("reports a mesh with no bones as not posable rather than half-working", () => {
     const group = new THREE.Group();
     group.add(
       new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()),
     );
-    expect(() => new PosableSkeleton(group, testConfig("empty"))).toThrow(
-      /IK requires a SkinnedMesh/,
-    );
+    const sk = new PosableSkeleton(group, testConfig("empty"));
+    expect(sk.isValid).toBe(false);
+    expect(sk.isPosable).toBe(false);
+  });
+
+  it("poses a non-humanoid rig joint by joint under its own bone names", () => {
+    // A tail rig: no legs, so not a humanoid. Every real bone is still a joint;
+    // IK targets and end leaves are not.
+    const root = new THREE.Group();
+    let parent: THREE.Object3D = root;
+    for (const name of ["Pelvis", "Tail", "Tail1", "Tail1_end", "LeftFin_IKTarget"]) {
+      const bone = new THREE.Bone();
+      bone.name = name;
+      bone.position.y = 0.2;
+      parent.add(bone);
+      if (!name.includes("IK")) parent = bone;
+    }
+    const sk = new PosableSkeleton(root, testConfig("tail"));
+    expect(sk.isValid).toBe(false);
+    // "Pelvis" is still recognised by name as the hips; the rest keep their own names.
+    expect([...sk.getBoneNames()].sort()).toEqual(["Hips", "Tail", "Tail1"]);
+    sk.setBoneRotationEuler("Tail", new THREE.Euler(0, 0, 0.5));
+    expect(sk.getBone("Tail")!.rotation.z).toBeCloseTo(0.5);
   });
 
   it("supports a bone-only rig when IK is explicitly disabled", () => {

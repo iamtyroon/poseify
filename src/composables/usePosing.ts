@@ -280,13 +280,12 @@ export function usePosing() {
     // when the model has them, without rejecting a model that has none. The
     // horse and the mermaids still load and pose; every humanoid now actually
     // exposes its fingers to hand export and per-limb mirroring.
+    // A rig that is not a full humanoid still loads, posable joint by joint;
+    // only a model with no skeleton at all is rejected.
     const skeleton = new PosableSkeleton(root, config, { bindHands: true });
-    if (!skeleton.isValid) {
+    if (!skeleton.isPosable) {
       vp.scene.remove(root);
-      throw new Error(
-        `Model "${config.name}" failed rig validation: ` +
-          skeleton.retarget.errors.join(" "),
-      );
+      throw new Error(`Model "${config.name}" has no skeleton to pose.`);
     }
 
     const posed: PosedModel = {

@@ -10,6 +10,7 @@ import {
   type BodyBoneName,
 } from "../rig/RigContract";
 import { retargetSkeleton, type RetargetResult } from "../rig/Retargeter";
+import { isControlBone } from "../rig/RigInference";
 import { orderAnchors, resolveAnchorTarget, type Anchor } from "./Anchors";
 import { gizmoSizeFor, type ModelLoadConfig } from "../models/ModelLoadConfig";
 
@@ -89,16 +90,39 @@ export class PosableSkeleton {
     this.retarget = retarget;
 
     for (const [contractName, match] of retarget.matches) {
+      // On a rig that is not a full humanoid (a mermaid, a horse), hierarchy
+      // guesses are noise: they put "legs" on a tail. Keep name matches only.
+      if (!retarget.ok && match.strategy === "heuristic") continue;
       this.bones.set(contractName, match.bone);
       this.restQuaternions.set(contractName, match.bone.quaternion.clone());
     }
+    // Every other real joint is still posable by its own name, so any rig
+    // gets a handle per bone. Humanoids already expose their contract set.
+    if (!retarget.ok) this.addRemainingBones();
 
-    if (options.enableIK !== false) this.setupIK();
+    // IK chains are humanoid limbs; other rigs pose by FK only.
+    if (options.enableIK !== false && retarget.ok) this.setupIK();
   }
 
-  /** True when the required contract bones resolved. */
+  private addRemainingBones(): void {
+    const mapped = new Set(this.bones.values());
+    this.root.traverse((o) => {
+      if (!(o instanceof THREE.Bone) || mapped.has(o) || isControlBone(o.name)) return;
+      let name = o.name || "Bone";
+      for (let n = 2; this.bones.has(name); n += 1) name = `${o.name || "Bone"} ${n}`;
+      this.bones.set(name, o);
+      this.restQuaternions.set(name, o.quaternion.clone());
+    });
+  }
+
+  /** True when the required contract bones resolved (a full humanoid). */
   get isValid(): boolean {
     return this.retarget.ok;
+  }
+
+  /** True when there is at least one joint to pose, humanoid or not. */
+  get isPosable(): boolean {
+    return this.bones.size > 0;
   }
 
   getBone(name: string): THREE.Bone | undefined {
