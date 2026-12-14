@@ -1,5 +1,5 @@
 // Original sourced figures, plus optional local files.
-import { VENDOR_CATALOG } from "./VendorCatalog";
+import { SCENE_MODEL_VARIANTS, VENDOR_CATALOG } from "./VendorCatalog";
 
 import { DEFAULT_LOAD_CONFIG, type ModelLoadConfig } from "./ModelLoadConfig";
 import { loadModelFromURL } from "./ModelLoader";
@@ -30,7 +30,7 @@ export const MODEL_CATALOG: readonly CatalogEntry[] = [
 ];
 
 export function findModel(id: string): CatalogEntry | undefined {
-  return MODEL_CATALOG.find((model) => model.id === id);
+  return MODEL_CATALOG.find((model) => model.id === id) ?? SCENE_MODEL_VARIANTS.find((model) => model.id === id);
 }
 
 export interface InstantiatedModel {
@@ -71,7 +71,8 @@ export async function loadModel(
 }
 
 /**
- * Rescale a loaded model so a human stands roughly 1.75 m tall.
+ * Rescale a loaded model from centimetres to metres (or, for unknown units,
+ * so it stands roughly 1.75 m tall).
  *
  * DCC exports routinely bake in a scale factor; these FBX files measure about
  * 176 units for a 1.76 m figure. Posing, IK and export all assume metres, so
@@ -89,6 +90,8 @@ export async function loadModel(
  * Switching to "detached" with an explicit bind matrix keeps the bind pose
  * fixed while the root carries the scale.
  */
+const CM_TO_M = 0.01;
+
 export function normaliseToMetres(
   root: THREE.Object3D,
   targetHeight = 1.75,
@@ -104,7 +107,12 @@ export function normaliseToMetres(
   // human height or inflating a mouse.
   if (height >= 0.2 && height <= 20) return 1;
 
-  const scale = targetHeight / height;
+  // Library FBX files are authored in centimetres, so convert units rather
+  // than forcing a height: a 42 cm cat stays 0.42 m and a child stays a child.
+  // Only a size that makes no sense as centimetres (e.g. millimetres) falls
+  // back to the target height.
+  const asCm = height * CM_TO_M;
+  const scale = asCm >= 0.2 && asCm <= 5 ? CM_TO_M : targetHeight / height;
 
   // Scale the whole hierarchy in place rather than setting root.scale.
   //

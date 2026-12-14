@@ -58,13 +58,25 @@ describe("normaliseToMetres", () => {
     const root = new THREE.Group();
     root.add(new THREE.Mesh(new THREE.BoxGeometry(40, 176, 20)));
     const scale = normaliseToMetres(root);
-    expect(scale).toBeCloseTo(1.75 / 176, 6);
+    expect(scale).toBe(0.01);
     root.updateMatrixWorld(true);
-    const height = new THREE.Box3()
-      .setFromObject(root)
-      .max.clone()
-      .sub(new THREE.Box3().setFromObject(root).min).y;
-    expect(height).toBeCloseTo(1.75, 6);
+    expect(new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y).toBeCloseTo(1.76, 6);
+  });
+
+  it("keeps a centimetre-authored animal at its real size", () => {
+    // A 42 cm cat must come out at 0.42 m, not inflated to human height.
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry(17, 42, 83)));
+    normaliseToMetres(root);
+    root.updateMatrixWorld(true);
+    expect(new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).y).toBeCloseTo(0.42, 6);
+  });
+
+  it("falls back to human height for units that are not centimetres", () => {
+    // 1750 units is millimetres: x0.01 would give a 17.5 m giant.
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry(400, 1750, 300)));
+    expect(normaliseToMetres(root)).toBeCloseTo(1.75 / 1750, 9);
   });
 
   it("keeps a skin whose armature is in different units from its mesh", () => {

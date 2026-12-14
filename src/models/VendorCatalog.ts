@@ -262,7 +262,56 @@ export const VENDOR_CATALOG: readonly VendorEntry[] = [
     ["horse", "quadruped"],
     { exportable: false },
   ),
+
+  // --- Added with the rest of the reference library ----------------------
+  vendor("realistic_muscular_male_face", "Realistic Muscular Male with Face", "realistic_muscular_male_face_OP_Y_IK.fbx", "human", ["male", "muscular", "adult"]),
+  vendor("stylized_fit_male", "Stylized Fit Male", "realistic_muscular_fit_male_OP_Y_IK.fbx", "stylized", ["male", "fit"]),
+  vendor("cartoon_male_1", "Cartoon Male 1", "Cartoon_Male_1_OP_Y_IK.fbx", "stylized", ["cartoon", "male"], ANIME_GIZMO),
+  vendor("cartoon_male_2", "Cartoon Male 2", "Cartoon_Male_2_OP_Y_IK.fbx", "stylized", ["cartoon", "male"], ANIME_GIZMO),
+  vendor("cartoon_male_3", "Cartoon Male 3", "Cartoon_Male_3_OP_Y_IK.fbx", "stylized", ["cartoon", "male"], ANIME_GIZMO),
+  vendor("cartoon_male_4", "Cartoon Male 4", "Cartoon_Male_4_OP_Y_IK.fbx", "stylized", ["cartoon", "male"], ANIME_GIZMO),
+  vendor("cartoon_female_1", "Cartoon Female 1", "Cartoon_Female_1_OP_Y_IK.fbx", "stylized", ["cartoon", "female"], ANIME_GIZMO),
+  vendor("cartoon_female_2", "Cartoon Female 2", "Cartoon_Female_2_OP_Y_IK.fbx", "stylized", ["cartoon", "female"], ANIME_GIZMO),
+  vendor("cartoon_female_4", "Cartoon Female 4", "Cartoon_Female_4_OP_Y_IK.fbx", "stylized", ["cartoon", "female"], ANIME_GIZMO),
+  vendor("male_mannequin_frame", "Male Mannequin Frame", "manneuin_frame_OP_Y_IK.fbx", "bot", ["mannequin", "male"], BIG_GIZMO),
+  vendor("female_mannequin_frame", "Female Mannequin Frame", "Female_Mannequin_Frame_v1_OP_Y_IK.fbx", "bot", ["mannequin", "female"], BIG_GIZMO),
+  vendor("female_mannequin_frame_curvy", "Female Mannequin Frame Curvy", "Female_Mannequin_Frame_v2_OP_Y_IK.fbx", "bot", ["mannequin", "female"], BIG_GIZMO),
+  vendor("womannequin", "Womannequin", "womannequin_OP_Y_IK.fbx", "bot", ["mannequin", "female"], BIG_GIZMO),
+  vendor("blocky_bot", "Blocky Bot", "blocky_bot_OP_Y_IK.fbx", "bot", ["bot"], BIG_GIZMO),
+  vendor("stick_bot", "Stick Bot", "stick_bot_OP_Y_IK.fbx", "bot", ["bot"], BIG_GIZMO),
+  vendor("square_stick_bot", "Square Stick Bot", "square_stick_bot_OP_Y_IK.fbx", "bot", ["bot"], BIG_GIZMO),
+  vendor("brute_bot_male", "Brute Bot Male", "y_bot_brute_OP_Y_IK.fbx", "bot", ["bot", "male", "brute"], BRUTE_GIZMO),
+  vendor("male_simplified_skeleton", "Male Simplified Skeleton", "Male_Simplified_Skeleton_OP_Y_IK.fbx", "skeleton", ["skeleton", "male"]),
+  vendor("female_simplified_skeleton", "Female Simplified Skeleton", "Female_Simplified_Skeleton_OP_Y_IK.fbx", "skeleton", ["skeleton", "female"]),
+  vendor("wolf", "Wolf", "wolf.fbx", "animal", ["wolf", "quadruped"], { exportable: false }),
+  vendor("bear", "Bear", "Bear_OP_Y.fbx", "animal", ["bear", "quadruped"], { exportable: false }),
+  vendor("bonnet_macaque", "Bonnet Macaque", "Bonnet_Macaque_OP_Y.fbx", "animal", ["monkey", "macaque"], { exportable: false }),
+  vendor("bull", "Bull", "Bull_OP_Y.fbx", "animal", ["bull", "quadruped"], { exportable: false }),
+  vendor("cat", "Cat", "Cat_OP_Y.fbx", "animal", ["cat", "quadruped"], { exportable: false }),
+  vendor("cow", "Cow", "Cow_OP_Y.fbx", "animal", ["cow", "quadruped"], { exportable: false }),
+  vendor("deer", "Deer", "Deer_OP_Y.fbx", "animal", ["deer", "quadruped"], { exportable: false }),
+  vendor("kangaroo", "Kangaroo", "Kangaroo_OP_Y.fbx", "animal", ["kangaroo"], { exportable: false }),
 ];
+
+/**
+ * The `_OP_Y_IK` builds of catalogue characters that the premade scenes were
+ * authored on (scene model ids 38-62). Same characters as their `_OP_IK`
+ * catalogue entries, so they are not listed in the model picker; scenes load
+ * them by id (`<base id>_y`).
+ */
+const SCENE_VARIANT_BASES = [
+  "mannequin_male", "anime_female", "realistic_muscular_male", "teen_female", "teen_male",
+  "brute_male", "muscular_female", "stocky_female", "stocky_male", "skinny_female",
+  "realistic_woman", "skinny_male", "anime_child_girl", "anime_child_boy", "male_young_teen",
+  "anime_curvy_female", "anime_basic_male", "anime_basic_female", "anime_tall_curvy_female",
+  "anime_tall_male", "skeleton", "bot_y_fixed", "bot_x_fixed", "chibi_male", "zombie_alien",
+];
+export const SCENE_MODEL_VARIANTS: readonly VendorEntry[] = SCENE_VARIANT_BASES.map((id) => {
+  const base = VENDOR_CATALOG.find((m) => m.id === id);
+  if (!base) throw new Error(`Unknown scene variant base: ${id}`);
+  const file = base.file.replace(/_OP_IK\.fbx$/, "_OP_Y_IK.fbx");
+  return { ...base, id: `${id}_y`, file, path: `${VENDOR_BASE}/${file}` };
+});
 
 export function findVendorModel(id: string): VendorEntry | undefined {
   return VENDOR_CATALOG.find((m) => m.id === id);
