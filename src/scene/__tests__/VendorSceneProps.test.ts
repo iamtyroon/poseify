@@ -73,3 +73,18 @@ describe("convertVendorScene animal rigs", () => {
     expect(scene.props[0].id).toBe("v60");
   });
 });
+
+describe("convertVendorScene author-uploaded props", () => {
+  it("loads an uploaded prop from its extracted mesh instead of skipping it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const data = readFileSync(join(process.cwd(), "public/reference/library/props/custom/christmas_tree.obj"), "utf8");
+    const { scene, skipped } = convertVendorScene(
+      { sceneObjects: { a: { isProp: true, isCustomProp: true, modelOrPropID: null, name: "christmas_treeobj.obj", customPropData: data, scale: { x: 84, y: 84, z: 84 } } } },
+      "tree",
+    );
+    expect(skipped).toEqual([]);
+    expect(scene.props[0].id).toBe("custom_christmas_tree");
+    expect(scene.props[0].transform.scale[0]).toBeCloseTo(0.84);
+  });
+});

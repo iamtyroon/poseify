@@ -303,6 +303,13 @@ export const SCENE_SHAPES: readonly PropConfig[] = (
   procedural: `shape_${shape}` as PropBuilderId,
 }));
 
+import { CUSTOM_PROP_BASE, CUSTOM_PROP_CATALOG } from "./CustomPropCatalog";
+/** Props scene authors uploaded into library scenes; not listed in the props picker. */
+const sceneCustomProps = new Map<string, PropConfig>(CUSTOM_PROP_CATALOG.map((entry) => [entry.id, {
+  id: entry.id, name: entry.name, family: "scene props", tags: [],
+  size: [1, 1, 1], path: `${CUSTOM_PROP_BASE}/${encodeURIComponent(entry.file)}`,
+}]));
+
 export function findProp(id: string): PropConfig | undefined {
-  return sourcedProps.get(id) ?? PROP_CATALOG.find((p) => p.id === id) ?? SCENE_SHAPES.find((p) => p.id === id);
+  return sourcedProps.get(id) ?? PROP_CATALOG.find((p) => p.id === id) ?? SCENE_SHAPES.find((p) => p.id === id) ?? sceneCustomProps.get(id);
 }

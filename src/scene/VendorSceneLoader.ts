@@ -21,6 +21,8 @@ import * as THREE from "three";
 import { resolveContractBoneName } from "../rig/Retargeter";
 import { HIP_BONE } from "../rig/RigContract";
 import { findProp } from "../props/PropCatalog";
+import { CUSTOM_PROP_CATALOG } from "../props/CustomPropCatalog";
+import { customPropKey } from "../props/customPropKey";
 import { sceneModelPoseifyId } from "./SceneModelMap";
 import {
   SCENE_FORMAT_VERSION,
@@ -50,6 +52,8 @@ interface VendorObject {
   isModel?: boolean;
   isProp?: boolean;
   isCustomProp?: boolean;
+  /** OBJ text of a prop the scene's author uploaded. */
+  customPropData?: string;
   isLight?: boolean;
   isImage?: boolean;
   isDeleted?: boolean;
@@ -181,6 +185,8 @@ const BASIC_SHAPE_ALIAS: Record<number, string> = {
   5: "shape_sphere",
   6: "shape_torus",
 };
+
+const CUSTOM_PROP_BY_KEY = new Map(CUSTOM_PROP_CATALOG.map((entry) => [entry.key, entry.id]));
 
 /** Scene prop ids whose file the library already holds under another id. */
 const PROP_ID_ALIAS: Record<number, string> = {
@@ -320,14 +326,19 @@ export function convertVendorScene(
     }
 
     if (obj.isProp || obj.isCustomProp) {
-      if (id === null || id === undefined) {
+      // A prop the scene's author uploaded: its mesh was embedded in the scene
+      // and extracted to props/custom/ (tools/extract-custom-props.ts).
+      const custom = obj.customPropData && obj.name
+        ? CUSTOM_PROP_BY_KEY.get(customPropKey(obj.name, obj.customPropData))
+        : undefined;
+      if (custom === undefined && (id === null || id === undefined)) {
         skipped.push(`prop "${obj.name ?? "?"}" has no id`);
         continue;
       }
       // Vendor prop ids are numeric; the generated prop catalogue namespaces
       // them as `v<id>` so they cannot collide with the built-in props. The six
       // basic shapes are 403 on the CDN and fall back to a built-in primitive.
-      const propId = BASIC_SHAPE_ALIAS[id] ?? PROP_ID_ALIAS[id] ?? `v${id}`;
+      const propId = custom ?? BASIC_SHAPE_ALIAS[id!] ?? PROP_ID_ALIAS[id!] ?? `v${id}`;
       if (!findProp(propId)) {
         // A prop whose FBX 403'd, or one the app no longer lists. The scene
         // still loads without it rather than failing whole.
