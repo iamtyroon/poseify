@@ -198,6 +198,7 @@ const CUSTOM_PROP_BY_KEY = new Map(CUSTOM_PROP_CATALOG.map((entry) => [entry.key
 const PROP_ID_ALIAS: Record<number, string> = {
   191: "v60", // Mustang GT - Low Poly
   559: "v558", // Shelter1 Closed
+  486: "v485", // Japanese Big Arch8: the plain torii is big_arch7_japanese's mesh
 };
 
 /** Euler radians (vendor XYZ order) -> quaternion tuple. */

@@ -71,6 +71,10 @@ describe("convertVendorScene animal rigs", () => {
   it("maps scene prop ids whose file lives under another id", () => {
     const { scene } = convertVendorScene({ sceneObjects: { a: prop(191, 100) } }, "mustang");
     expect(scene.props[0].id).toBe("v60");
+
+    const japaneseArch = convertVendorScene({ sceneObjects: { a: prop(486, 100) } }, "japanese arch");
+    expect(japaneseArch.skipped).toEqual([]);
+    expect(japaneseArch.scene.props[0].id).toBe("v485");
   });
 });
 
