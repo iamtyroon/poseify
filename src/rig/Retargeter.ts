@@ -261,6 +261,10 @@ function heuristicPass(
     // Full hierarchy so a finger bone can find its wrist or its parent joint.
     const parentName = FULL_PARENTS[contractName];
     const parentBone = parentName ? matches.get(parentName)?.bone : undefined;
+    // Only the root may be searched for across the whole skeleton. A bone whose
+    // parent joint is unresolved would otherwise grab anything left over, e.g.
+    // a pinky segment bound to a foot IK target.
+    if (parentName && !parentBone) continue;
 
     const candidates = parentBone
       ? parentBone.children.filter(
