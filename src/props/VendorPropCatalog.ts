@@ -11,6 +11,8 @@ export interface VendorPropEntry {
   file: string;
   premium: boolean;
   hasThumb: boolean;
+  /** Scale to add it at; omitted for library props, which are cm (x0.01). */
+  scale?: number;
 }
 
 export const VENDOR_PROP_BASE = "/reference/library/props";
@@ -1349,31 +1351,31 @@ export const VENDOR_PROP_CATALOG: readonly VendorPropEntry[] = [
   { id: "v1052", name: "Wrench1", family: "Environment,Fantasy,High Tech", tags: ["wrench1"], slug: "Wrench1", file: "Wrench1.fbx", premium: false, hasThumb: true },
   { id: "v1053", name: "Wrench2", family: "Environment,Fantasy,High Tech", tags: ["wrench2"], slug: "Wrench2", file: "Wrench2.fbx", premium: false, hasThumb: true },
   { id: "v1047", name: "Сardboard Сup", family: "Environment,Fantasy,High Tech", tags: ["сardboard", "сup"], slug: "Сardboard_Сup", file: "Сardboard_Сup.fbx", premium: false, hasThumb: true },
-  // Added with the rest of the reference library (no catalogue images yet).
-  { id: "v234", name: "Katana 2", family: "Weapons", tags: ["katana", "2"], slug: "katana_2_3", file: "katana_2_3.fbx", premium: false, hasThumb: false },
-  { id: "v76", name: "Wine Glass", family: "Kitchen", tags: ["wine", "glass"], slug: "wine_glass", file: "wine_glass.fbx", premium: false, hasThumb: false },
-  { id: "v221", name: "Great Sword", family: "Weapons", tags: ["great", "sword"], slug: "great_sword_3", file: "great_sword_3.fbx", premium: false, hasThumb: false },
-  { id: "v209", name: "Axe", family: "Weapons", tags: ["axe"], slug: "axe_3", file: "axe_3.fbx", premium: false, hasThumb: false },
-  { id: "v222", name: "Sheath", family: "Weapons", tags: ["sheath"], slug: "sheath_3", file: "sheath_3.fbx", premium: false, hasThumb: false },
-  { id: "v216", name: "AK47", family: "Guns", tags: ["ak47"], slug: "ak47_3", file: "ak47_3.fbx", premium: false, hasThumb: false },
-  { id: "v220", name: "Pistol", family: "Guns", tags: ["pistol"], slug: "pistol_3", file: "pistol_3.fbx", premium: false, hasThumb: false },
-  { id: "v214", name: "Magician Hat", family: "Clothing", tags: ["magician", "hat"], slug: "magician_hat_3", file: "magician_hat_3.fbx", premium: false, hasThumb: false },
-  { id: "v215", name: "Small Table", family: "Furniture", tags: ["small", "table"], slug: "small_table_3", file: "small_table_3.fbx", premium: false, hasThumb: false },
-  { id: "v210", name: "Baseball Bat", family: "Sports", tags: ["baseball", "bat"], slug: "baseball_bat_3", file: "baseball_bat_3.fbx", premium: false, hasThumb: false },
-  { id: "v212", name: "Old Television", family: "Electronics", tags: ["old", "television"], slug: "old_television_3", file: "old_television_3.fbx", premium: false, hasThumb: false },
-  { id: "v213", name: "Sombrero", family: "Clothing", tags: ["sombrero"], slug: "sombrero_3", file: "sombrero_3.fbx", premium: false, hasThumb: false },
-  { id: "v211", name: "Sai", family: "Weapons", tags: ["sai"], slug: "sai_3", file: "sai_3.fbx", premium: false, hasThumb: false },
-  { id: "v236", name: "Pirate Sword", family: "Weapons", tags: ["pirate", "sword"], slug: "pirate_sword_3", file: "pirate_sword_3.fbx", premium: false, hasThumb: false },
-  { id: "v233", name: "Greek Sword", family: "Weapons", tags: ["greek", "sword"], slug: "greek_sword_3", file: "greek_sword_3.fbx", premium: false, hasThumb: false },
-  { id: "v217", name: "Galil", family: "Guns", tags: ["galil"], slug: "galil_3", file: "galil_3.fbx", premium: false, hasThumb: false },
-  { id: "v203", name: "FN FAL", family: "Guns", tags: ["fn", "fal"], slug: "fn_fal_2", file: "fn_fal_2.fbx", premium: false, hasThumb: false },
-  { id: "v218", name: "Metal Bat", family: "Sports", tags: ["metal", "bat"], slug: "metal_bat_3", file: "metal_bat_3.fbx", premium: false, hasThumb: false },
-  { id: "v235", name: "Katana 3", family: "Weapons", tags: ["katana", "3"], slug: "katana_3_3", file: "katana_3_3.fbx", premium: false, hasThumb: false },
-  { id: "v237", name: "Sabre", family: "Weapons", tags: ["sabre"], slug: "sabre_3", file: "sabre_3.fbx", premium: false, hasThumb: false },
-  { id: "ak74u", name: "AK74u", family: "Guns", tags: ["ak74u"], slug: "ak74u", file: "ak74u.fbx", premium: false, hasThumb: false },
-  { id: "mini_revolver_3", name: "Mini Revolver", family: "Guns", tags: ["mini", "revolver"], slug: "mini_revolver_3", file: "mini_revolver_3.fbx", premium: false, hasThumb: false },
-  { id: "stylized_bow", name: "Stylized Bow", family: "Weapons", tags: ["stylized", "bow"], slug: "stylized_bow", file: "stylized_bow.fbx", premium: false, hasThumb: false },
-  { id: "wineglass", name: "Wine Glass", family: "Kitchen", tags: ["wine", "glass"], slug: "wineglass", file: "wineglass.fbx", premium: false, hasThumb: false },
+  // Added with the rest of the reference library (images: tools/render-prop-thumbs.ts).
+  { id: "v234", name: "Katana 2", family: "Weapons", tags: ["katana", "2"], slug: "katana_2_3", file: "katana_2_3.fbx", premium: false, hasThumb: true },
+  { id: "v76", name: "Wine Glass", family: "Kitchen", tags: ["wine", "glass"], slug: "wine_glass", file: "wine_glass.fbx", premium: false, hasThumb: true },
+  { id: "v221", name: "Great Sword", family: "Weapons", tags: ["great", "sword"], slug: "great_sword_3", file: "great_sword_3.fbx", premium: false, hasThumb: true },
+  { id: "v209", name: "Axe", family: "Weapons", tags: ["axe"], slug: "axe_3", file: "axe_3.fbx", premium: false, hasThumb: true },
+  { id: "v222", name: "Sheath", family: "Weapons", tags: ["sheath"], slug: "sheath_3", file: "sheath_3.fbx", premium: false, hasThumb: true },
+  { id: "v216", name: "AK47", family: "Guns", tags: ["ak47"], slug: "ak47_3", file: "ak47_3.fbx", premium: false, hasThumb: true },
+  { id: "v220", name: "Pistol", family: "Guns", tags: ["pistol"], slug: "pistol_3", file: "pistol_3.fbx", premium: false, hasThumb: true },
+  { id: "v214", name: "Magician Hat", family: "Clothing", tags: ["magician", "hat"], slug: "magician_hat_3", file: "magician_hat_3.fbx", premium: false, hasThumb: true },
+  { id: "v215", name: "Small Table", family: "Furniture", tags: ["small", "table"], slug: "small_table_3", file: "small_table_3.fbx", premium: false, hasThumb: true },
+  { id: "v210", name: "Baseball Bat", family: "Sports", tags: ["baseball", "bat"], slug: "baseball_bat_3", file: "baseball_bat_3.fbx", premium: false, hasThumb: true },
+  { id: "v212", name: "Old Television", family: "Electronics", tags: ["old", "television"], slug: "old_television_3", file: "old_television_3.fbx", premium: false, hasThumb: true },
+  { id: "v213", name: "Sombrero", family: "Clothing", tags: ["sombrero"], slug: "sombrero_3", file: "sombrero_3.fbx", premium: false, hasThumb: true },
+  { id: "v211", name: "Sai", family: "Weapons", tags: ["sai"], slug: "sai_3", file: "sai_3.fbx", premium: false, hasThumb: true },
+  { id: "v236", name: "Pirate Sword", family: "Weapons", tags: ["pirate", "sword"], slug: "pirate_sword_3", file: "pirate_sword_3.fbx", premium: false, hasThumb: true },
+  { id: "v233", name: "Greek Sword", family: "Weapons", tags: ["greek", "sword"], slug: "greek_sword_3", file: "greek_sword_3.fbx", premium: false, hasThumb: true },
+  { id: "v217", name: "Galil", family: "Guns", tags: ["galil"], slug: "galil_3", file: "galil_3.fbx", premium: false, hasThumb: true },
+  { id: "v203", name: "FN FAL", family: "Guns", tags: ["fn", "fal"], slug: "fn_fal_2", file: "fn_fal_2.fbx", premium: false, hasThumb: true },
+  { id: "v218", name: "Metal Bat", family: "Sports", tags: ["metal", "bat"], slug: "metal_bat_3", file: "metal_bat_3.fbx", premium: false, hasThumb: true },
+  { id: "v235", name: "Katana 3", family: "Weapons", tags: ["katana", "3"], slug: "katana_3_3", file: "katana_3_3.fbx", premium: false, hasThumb: true },
+  { id: "v237", name: "Sabre", family: "Weapons", tags: ["sabre"], slug: "sabre_3", file: "sabre_3.fbx", premium: false, hasThumb: true },
+  { id: "ak74u", name: "AK74u", family: "Guns", tags: ["ak74u"], slug: "ak74u", file: "ak74u.fbx", premium: false, hasThumb: true },
+  { id: "mini_revolver_3", name: "Mini Revolver", family: "Guns", tags: ["mini", "revolver"], slug: "mini_revolver_3", file: "mini_revolver_3.fbx", premium: false, hasThumb: true },
+  { id: "stylized_bow", name: "Stylized Bow", family: "Weapons", tags: ["stylized", "bow"], slug: "stylized_bow", file: "stylized_bow.fbx", premium: false, hasThumb: true },
+  { id: "wineglass", name: "Wine Glass", family: "Kitchen", tags: ["wine", "glass"], slug: "wineglass", file: "wineglass.fbx", premium: false, hasThumb: true },
 ];
 
 export function vendorPropBySlug(slug: string): VendorPropEntry | undefined {

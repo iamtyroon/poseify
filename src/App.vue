@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { vendorBonesToPoseData } from "./pose/VendorPoseLibrary";
-import { searchVendorScenes } from "./scene/VendorSceneLoader";
+import { loadVendorScene, searchVendorScenes } from "./scene/VendorSceneLoader";
+import { sceneThumbnail } from "./scene/SceneThumbnail";
+import type { SceneState } from "./scene/Scene";
 import { HAND_BONES } from "./rig/RigContract";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
+import PageNav from "./ui/PageNav.vue";
+import { objectThumbnail } from "./models/ModelThumbnail";
+import { buildProp } from "./props/PropCatalog";
 import { usePosing } from "./composables/usePosing";
 import type { CatalogEntry } from "./models/ModelCatalog";
 import { DEFAULT_LOAD_CONFIG } from "./models/ModelLoadConfig";
@@ -110,13 +115,13 @@ const {
   lightGizmoVisible,
   setFov,
   cameraLocked,
-  cameraPresetName,
   cameraError,
   toggleCameraLock,
   resetCamera,
   saveCameraPreset,
   applyCameraPreset,
   deleteCameraPreset,
+  renameCameraPreset,
   takeScreenshot,
   setLight,
   setGrid,
@@ -231,6 +236,8 @@ async function addModel(config: CatalogEntry): Promise<void> {
     setActive(posed.config.id);
     selectObject(posed.instanceId);
     frameScene();
+    if (!config.path?.startsWith("blob:")) rememberRecent(config.id);
+    showToast(`Added ${config.name}`);
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err);
   }
@@ -239,9 +246,13 @@ async function addModel(config: CatalogEntry): Promise<void> {
 /** Capture the viewport and hand it to the download helper. */
 function captureViewport(): void {
   const shot = takeScreenshot();
-  if (shot) download("poseify-viewport.png", shot);
+  if (!shot) return;
+  download("poseify-viewport.png", shot);
+  showToast("Screenshot saved");
 }
 
+const imageFileInput = ref<HTMLInputElement | null>(null);
+const propFileInput = ref<HTMLInputElement | null>(null);
 const modelFileInput = ref<HTMLInputElement | null>(null);
 
 /**
@@ -264,20 +275,132 @@ function onModelFile(event: Event): void {
     path: `${URL.createObjectURL(file)}#${file.name}`,
   });
 }
-
-const imageFileInput = ref<HTMLInputElement | null>(null);
 function chooseImage(): void {
   imageFileInput.value?.click();
 }
 
 function saveQuickCameraPreset(): void {
-  const next = prefs.value.cameraPresets.length + 1;
-  saveCameraPreset(`Camera ${next}`);
+  // First unused number, so deleting "Camera 1" never makes the next save
+  // overwrite an existing "Camera 2".
+  const taken = new Set(prefs.value.cameraPresets.map((preset) => preset.name));
+  let next = 1;
+  while (taken.has(`Camera ${next}`)) next += 1;
+  if (saveCameraPreset(`Camera ${next}`)) showToast(`Saved Camera ${next}`);
 }
+
+// Saved views rename in place: double-click a chip, Enter or blur to keep,
+// Escape to cancel.
+const vFocus = { mounted: (el: HTMLElement) => (el.focus(), el instanceof HTMLInputElement && el.select()) };
+const renamingPreset = ref<string | null>(null);
+const presetDraft = ref("");
+function startRenamePreset(name: string): void {
+  renamingPreset.value = name;
+  presetDraft.value = name;
+}
+function finishRenamePreset(): void {
+  const from = renamingPreset.value;
+  renamingPreset.value = null;
+  if (from) renameCameraPreset(from, presetDraft.value);
+}
+
+// Peak-end rule: the end of a task (add, save, export) gets a short
+// confirmation instead of finishing silently.
+const TOAST_MS = 2200;
+const toast = ref("");
+let toastTimer: number | undefined;
+function showToast(message: string): void {
+  toast.value = message;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (toast.value = ""), TOAST_MS);
+}
+
+function saveSceneWithFeedback(): void {
+  if (saveCurrentScene()) showToast("Scene saved");
+}
+
+function exportSceneWithFeedback(): void {
+  exportCurrentScene();
+  showToast("Scene exported");
+}
+
+// Frequency of use: the last few models added sit at the top of the picker.
+const RECENT_KEY = "poseify.recentModels";
+const RECENT_LIMIT = 4;
+function readRecent(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+const recentModelIds = ref<string[]>(readRecent());
+function rememberRecent(id: string): void {
+  recentModelIds.value = [id, ...recentModelIds.value.filter((other) => other !== id)].slice(0, RECENT_LIMIT);
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(recentModelIds.value));
+  } catch {
+    // Storage unavailable: recents still work for this session.
+  }
+}
+
+// Hick's law: a search box narrows the catalogue instead of scanning it all.
+const modelSearch = ref("");
+
+// Built-in props are rendered to thumbnails so they sit in the same grid as
+// the library props instead of a separate row of text buttons.
+const propThumbs = ref<Record<string, string | null>>({});
+async function loadPropThumbs(): Promise<void> {
+  for (const p of propCatalog) {
+    const builder = p.procedural;
+    if (!builder || p.id in propThumbs.value) continue;
+    const url = await objectThumbnail(p.id, () => buildProp(builder));
+    propThumbs.value = { ...propThumbs.value, [p.id]: url };
+  }
+}
+
+interface PropTile { id: string; name: string; thumb: string | null; pending: boolean; add: () => void }
+const propTiles = computed<PropTile[]>(() => {
+  const query = vendorPropSearch.value.trim().toLowerCase();
+  const builtIns = propCatalog
+    .filter((p) => !query || `${p.name} ${p.family} ${p.tags.join(" ")}`.toLowerCase().includes(query))
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      thumb: propThumbs.value[p.id] ?? null,
+      pending: !(p.id in propThumbs.value),
+      add: () => {
+        if (addProp(p)) showToast(`Added ${p.name}`);
+      },
+    }));
+  const library = visibleVendorProps.value.map((entry) => ({
+    id: entry.id,
+    name: entry.name,
+    thumb: vendorPropThumb(entry),
+    pending: false,
+    add: () => {
+      void addVendorProp(entry).then(() => {
+        if (!propError.value) showToast(`Added ${entry.name}`);
+      });
+    },
+  }));
+  return [...builtIns, ...library];
+});
+
 const groups = computed(() => {
+  const query = modelSearch.value.trim().toLowerCase();
   const map = new Map<string, CatalogEntry[]>();
+  if (!query && !showFavoritesOnly.value) {
+    const recent = recentModelIds.value
+      .map((id) => catalog.find((m) => m.id === id))
+      .filter((m): m is CatalogEntry => !!m);
+    if (recent.length) map.set("Recent", recent);
+    const favourites = catalog.filter((m) => isFavorite(m.id));
+    if (favourites.length) map.set("Favourites", favourites);
+  }
   for (const m of catalog) {
     if (showFavoritesOnly.value && !isFavorite(m.id)) continue;
+    if (query && !`${m.name} ${m.family}`.toLowerCase().includes(query)) continue;
     const list = map.get(m.family);
     if (list) list.push(m);
     else map.set(m.family, [m]);
@@ -303,15 +426,6 @@ const objectOptions = computed(() =>
   }),
 );
 
-const propGroups = computed(() => {
-  const map = new Map<string, CatalogEntry[]>();
-  for (const p of propCatalog) {
-    const list = map.get(p.family);
-    if (list) list.push(p);
-    else map.set(p.family, [p]);
-  }
-  return [...map.entries()];
-});
 
 // ---------------------------------------------------------------- overlays
 //
@@ -358,6 +472,7 @@ function openOverlay(name: OverlayName): void {
   activeOverlay.value = activeOverlay.value === name ? null : name;
   if (activeOverlay.value !== name) return;
   if (name === "models" && !Object.keys(thumbnails.value).length) void loadThumbnails();
+  if (name === "props") void loadPropThumbs();
   if (name === "poses" && !vendorPoseIndex.value.length) void loadVendorPoseLibrary();
   if (name === "scenes" && !vendorSceneIndex.value.length) void loadVendorSceneLibrary();
   if (name === "hands" && !bundledHands.value.length) void loadBundledHands();
@@ -366,6 +481,79 @@ function openOverlay(name: OverlayName): void {
 function closeOverlay(): void {
   activeOverlay.value = null;
 }
+
+// Search lives behind a button in each picker's header instead of a
+// full-width field. Each picker keeps its own query.
+const SEARCH_PLACEHOLDERS: Partial<Record<OverlayName, string>> = {
+  models: "anime, muscular, bot",
+  props: "chair, sword, helmet",
+  poses: "sword, wave, kneel",
+  hands: "fist, point, open palm",
+  animations: "walk, run, idle",
+  scenes: "scene names and categories",
+};
+function searchRef(name: OverlayName | null): Ref<string> | null {
+  switch (name) {
+    case "models": return modelSearch;
+    case "props": return vendorPropSearch;
+    case "poses": return poseSearch;
+    case "hands": return handPoseSearch;
+    case "animations": return clipSearch;
+    case "scenes": return scenePackSearch;
+    default: return null;
+  }
+}
+const overlaySearch = computed({
+  get: () => searchRef(activeOverlay.value)?.value ?? "",
+  set: (value: string) => {
+    const target = searchRef(activeOverlay.value);
+    if (target) target.value = value;
+  },
+});
+const hasSearch = computed(() => searchRef(activeOverlay.value) !== null);
+const searchOpen = ref(false);
+const searchInput = ref<HTMLInputElement | null>(null);
+watch(activeOverlay, () => {
+  searchOpen.value = overlaySearch.value !== "";
+});
+function toggleSearch(): void {
+  searchOpen.value = !searchOpen.value;
+  if (searchOpen.value) void nextTick(() => searchInput.value?.focus());
+  else overlaySearch.value = "";
+}
+function onSearchEscape(): void {
+  if (overlaySearch.value) overlaySearch.value = "";
+  else searchOpen.value = false;
+}
+const PICKERS: OverlayName[] = ["models", "props", "poses", "animations", "scenes"];
+const isPicker = computed(() => activeOverlay.value !== null && PICKERS.includes(activeOverlay.value));
+
+// Origin awareness: a panel grows out of the point that opened it. Keyboard
+// use clears the pointer, so shortcut-opened panels grow from their centre.
+let lastPointer: { x: number; y: number } | null = null;
+function rememberPointer(event: PointerEvent): void {
+  lastPointer = { x: event.clientX, y: event.clientY };
+}
+function forgetPointer(): void {
+  lastPointer = null;
+}
+function setTransformOrigin(el: Element): void {
+  if (!lastPointer || !(el instanceof HTMLElement)) return;
+  // The rect is mid-scale; its centre is not, and offsetWidth/Height are unscaled.
+  const rect = el.getBoundingClientRect();
+  const left = rect.left + rect.width / 2 - el.offsetWidth / 2;
+  const top = rect.top + rect.height / 2 - el.offsetHeight / 2;
+  el.style.transformOrigin = `${lastPointer.x - left}px ${lastPointer.y - top}px`;
+}
+onMounted(() => {
+  window.addEventListener("pointerdown", rememberPointer, true);
+  window.addEventListener("keydown", forgetPointer, true);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("pointerdown", rememberPointer, true);
+  window.removeEventListener("keydown", forgetPointer, true);
+  window.clearTimeout(toastTimer);
+});
 
 function toggleLightPanel(): void {
   showLightPanel.value = !showLightPanel.value;
@@ -516,6 +704,68 @@ watch(vendorPropSearch, () => { propPackPage.value = 0; });
 function packPage<T>(rows: readonly T[], page: number): readonly T[] {
   return rows.slice(page * sourcedPageSize, (page + 1) * sourcedPageSize);
 }
+
+// Scene tiles. The library ships no scene images, so each preview renders the
+// whole scene (posed models and props), one visible page at a time.
+const SCENE_THUMB_BASE = "/reference/library/scenes_imgs";
+interface SceneTile {
+  id: string;
+  name: string;
+  title: string;
+  /** The library's own pre-rendered thumbnail, when it ships one. */
+  image?: string;
+  state: () => Promise<SceneState>;
+  apply: () => Promise<void>;
+}
+const sceneTiles = computed<SceneTile[]>(() => {
+  const query = scenePackSearch.value.trim().toLowerCase();
+  const builtIns = premadeScenes.value
+    .filter((scene) => !query || scene.name.toLowerCase().includes(query))
+    .map((scene) => ({
+      id: `premade:${scene.name}`,
+      name: scene.name,
+      title: scene.description ?? scene.name,
+      state: async () => scene,
+      apply: () => loadPremadeScene(scene.name),
+    }));
+  const library = matchingScenes.value.map((scene) => ({
+    id: scene.id,
+    name: scene.name,
+    title: scene.description || scene.name,
+    // The original library scenes (numeric ids) ship a thumbnail; scenes added
+    // later do not and are rendered instead.
+    image: /^\d+$/.test(scene.id) ? `${SCENE_THUMB_BASE}/${scene.id}_thumbnail.png` : undefined,
+    state: async () => (await loadVendorScene(scene.file, scene.name)).scene,
+    apply: () => applyVendorScene(scene),
+  }));
+  return [...builtIns, ...library];
+});
+const pagedSceneTiles = computed(() => packPage(sceneTiles.value, scenePackPage.value));
+const sceneThumbs = ref<Record<string, string | null>>({});
+let sceneThumbRun = 0;
+async function loadSceneThumbs(): Promise<void> {
+  const run = ++sceneThumbRun;
+  for (const tile of pagedSceneTiles.value) {
+    // A page turn or closing the picker starts over / stops: never render
+    // previews nobody can see.
+    if (run !== sceneThumbRun || activeOverlay.value !== "scenes") return;
+    if (tile.image || tile.id in sceneThumbs.value) continue;
+    let url: string | null = null;
+    try {
+      url = await sceneThumbnail(tile.id, await tile.state());
+    } catch {
+      url = null;
+    }
+    sceneThumbs.value = { ...sceneThumbs.value, [tile.id]: url };
+  }
+}
+watch([pagedSceneTiles, activeOverlay], () => {
+  if (activeOverlay.value === "scenes") void loadSceneThumbs();
+});
+async function applySceneTile(tile: SceneTile): Promise<void> {
+  await tile.apply();
+  if (!sceneError.value) showToast(`Loaded ${tile.name}`);
+}
 interface BundledHand { id: string; name: string; file: string; sides: ("Left" | "Right")[]; thumb: string | null }
 const refBase = "/reference/library";
 const bundledHands = ref<BundledHand[]>([]);
@@ -538,7 +788,7 @@ async function applyBundledHand(entry: BundledHand) {
     const pose = vendorBonesToPoseData(await res.json());
     const bones = Object.fromEntries(Object.entries(pose).filter(([bone]) => HAND_BONES.includes(bone) && bone.startsWith(side)));
     if (!Object.keys(bones).length) throw new Error("No finger rotations for that hand.");
-    applyHandPose({ id: "source:" + entry.id, name: entry.name, side, tags: [], bones });
+    applyHandPose({ id: "source:" + entry.id, name: entry.name, side, tags: [], bones }, true);
     bundledHandError.value = "";
   } catch (err) { bundledHandError.value = err instanceof Error ? err.message : String(err); }
 }
@@ -560,6 +810,13 @@ watch(
     <div ref="mount" class="viewport"></div>
 
     <input
+      ref="imageFileInput"
+      type="file"
+      accept="image/*"
+      hidden
+      @change="onImageFile"
+    />
+    <input
       ref="modelFileInput"
       type="file"
       accept=".fbx,.glb"
@@ -567,17 +824,18 @@ watch(
       @change="onModelFile"
     />
     <input
-      ref="imageFileInput"
+      ref="propFileInput"
       type="file"
-      accept="image/*"
+      accept=".obj,.glb,.gltf"
       hidden
-      @change="onImageFile"
+      @change="onPropFile"
     />
 
     <nav class="rail rail-top-left" aria-label="Add to scene">
       <button
         type="button"
         class="icon-btn"
+        :class="{ on: activeOverlay === 'models' }"
         aria-label="Add Models"
         title="Add Models"
         @click="openOverlay('models')"
@@ -587,6 +845,7 @@ watch(
       <button
         type="button"
         class="icon-btn"
+        :class="{ on: activeOverlay === 'props' }"
         aria-label="Add Props"
         title="Add Props"
         @click="openOverlay('props')"
@@ -596,6 +855,7 @@ watch(
       <button
         type="button"
         class="icon-btn"
+        :class="{ on: activeOverlay === 'scenes' }"
         aria-label="Scenes"
         title="Scenes"
         @click="openOverlay('scenes')"
@@ -614,6 +874,7 @@ watch(
       <button
         type="button"
         class="icon-btn"
+        :class="{ on: activeOverlay === 'camera' }"
         aria-label="Camera"
         title="Camera controls and saved views"
         @click="openOverlay('camera')"
@@ -632,6 +893,7 @@ watch(
       <button
         type="button"
         class="icon-btn"
+        :class="{ on: activeOverlay === 'export' }"
         aria-label="Export"
         title="Export"
         @click="openOverlay('export')"
@@ -644,6 +906,7 @@ watch(
       <button
         type="button"
         class="icon-btn"
+        :class="{ on: activeOverlay === 'scenes' }"
         aria-label="Save and load"
         title="Save &amp; Load"
         @click="openOverlay('scenes')"
@@ -695,6 +958,7 @@ watch(
       </button>
     </nav>
 
+    <Transition name="pop" @enter="setTransformOrigin">
     <section v-if="showLightPanel" class="light-panel" aria-label="Directional Light">
       <header class="drawer-head">
         <strong>Directional Light</strong>
@@ -735,6 +999,7 @@ watch(
         {{ lightControlsLocked ? "Unlock light" : "Lock light" }}
       </button>
     </section>
+    </Transition>
 
     <!--
       Attach mode feedback. An artist who presses Attach and sees nothing
@@ -756,49 +1021,126 @@ watch(
       between them. Each is a large panel over the canvas rather than a
       scrolling column beside it.
     -->
+    <div class="toast-region" aria-live="polite">
+      <Transition name="toast">
+        <p v-if="toast" class="toast">{{ toast }}</p>
+      </Transition>
+    </div>
+
+    <Transition name="pop" @enter="setTransformOrigin">
     <section
       v-if="activeOverlay"
       class="overlay"
-      :class="{ 'hand-overlay': activeOverlay === 'hands' }"
+      :class="{ 'hand-overlay': activeOverlay === 'hands', 'picker-overlay': isPicker, 'camera-overlay': activeOverlay === 'camera' }"
       role="dialog"
       :aria-label="overlayTitle"
     >
       <header class="overlay-head">
         <h2>{{ overlayTitle }}</h2>
-        <button
-          type="button"
-          class="icon-btn close"
-          aria-label="Close"
-          title="Close"
-          @click="closeOverlay()"
-        >
-          <span aria-hidden="true">&times;</span>
-        </button>
+        <div class="head-actions">
+          <template v-if="activeOverlay === 'props'">
+            <button type="button" class="head-btn" title="Import a .obj, .glb or .gltf prop" @click="propFileInput?.click()">Import prop</button>
+            <button type="button" class="head-btn" title="Import an image to compose against" @click="chooseImage()">Import image</button>
+          </template>
+          <template v-else-if="activeOverlay === 'scenes'">
+            <input v-model="sceneName" class="head-name" type="text" aria-label="Scene name" placeholder="Scene name" />
+            <button type="button" class="head-btn" title="Save this scene in the browser" @click="saveSceneWithFeedback()">Save</button>
+            <button type="button" class="head-btn" title="Download this scene as a file" @click="exportSceneWithFeedback()">Export</button>
+          </template>
+          <div v-if="hasSearch" class="head-search" :class="{ open: searchOpen }">
+            <input
+              ref="searchInput"
+              v-model="overlaySearch"
+              type="search"
+              :placeholder="SEARCH_PLACEHOLDERS[activeOverlay!]"
+              :tabindex="searchOpen ? 0 : -1"
+              :aria-hidden="!searchOpen"
+              aria-label="Search"
+              @keydown.esc.stop="onSearchEscape()"
+            />
+            <button
+              type="button"
+              class="icon-btn"
+              :class="{ on: searchOpen }"
+              :aria-label="searchOpen ? 'Close search' : 'Search'"
+              :aria-expanded="searchOpen"
+              :title="searchOpen ? 'Close search' : 'Search'"
+              @click="toggleSearch()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+            </button>
+          </div>
+          <button
+            type="button"
+            class="icon-btn close"
+            aria-label="Close"
+            title="Close"
+            @click="closeOverlay()"
+          >
+            <span aria-hidden="true">&times;</span>
+          </button>
+        </div>
       </header>
       <div class="overlay-body">
-        <div v-if="activeOverlay === 'camera'" class="overlay-pane">
+        <div v-if="activeOverlay === 'camera'" class="overlay-pane camera-pane">
           <label class="field">
             <span>Field of view <b>{{ Math.round(fov) }}&deg;</b></span>
             <input type="range" min="10" max="110" step="1" :value="fov" @input="setFov(Number(($event.target as HTMLInputElement).value))" />
           </label>
-          <div class="chip-grid">
-            <button type="button" class="chip" @click="frameScene">Frame scene</button>
-            <button type="button" class="chip" @click="toggleCameraLock">{{ cameraLocked ? "Unlock camera" : "Lock camera" }}</button>
-            <button type="button" class="chip" @click="resetCamera">Reset camera</button>
-            <button type="button" class="chip" @click="captureViewport">Screenshot</button>
+          <div class="camera-actions" role="group" aria-label="Camera actions">
+            <button type="button" class="icon-btn" aria-label="Frame scene" title="Frame scene" @click="frameScene">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              :class="{ on: cameraLocked }"
+              :aria-pressed="cameraLocked"
+              :aria-label="cameraLocked ? 'Unlock camera' : 'Lock camera'"
+              :title="cameraLocked ? 'Unlock camera' : 'Lock camera'"
+              @click="toggleCameraLock"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path :d="cameraLocked ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'"/></svg>
+            </button>
+            <button type="button" class="icon-btn" aria-label="Reset camera" title="Reset camera" @click="resetCamera">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            </button>
+            <button type="button" class="icon-btn" aria-label="Screenshot" title="Screenshot" @click="captureViewport">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+            </button>
           </div>
-          <label class="field">
-            <span>Save current view</span>
-            <input v-model="cameraPresetName" type="text" placeholder="Preset name" />
-          </label>
-          <button type="button" class="chip" :disabled="!cameraPresetName.trim()" @click="saveCameraPreset()">Save view</button>
+          <div class="camera-views-head">
+            <h3 class="sub">Saved views</h3>
+            <button type="button" class="head-btn" @click="saveQuickCameraPreset()">+ Save view</button>
+          </div>
           <p v-if="cameraError" class="hint warn">{{ cameraError }}</p>
-          <ul v-if="prefs.cameraPresets.length" class="list">
+          <ul v-if="prefs.cameraPresets.length" class="preset-chips">
             <li v-for="preset in prefs.cameraPresets" :key="preset.name">
-              <button type="button" @click="applyCameraPreset(preset)">{{ preset.name }}</button>
-              <button type="button" class="danger" :aria-label="`Delete preset ${preset.name}`" @click="deleteCameraPreset(preset.name)">&times;</button>
+              <input
+                v-if="renamingPreset === preset.name"
+                v-model="presetDraft"
+                v-focus
+                class="preset-rename"
+                type="text"
+                :aria-label="`Rename ${preset.name}`"
+                @keydown.enter.prevent="finishRenamePreset()"
+                @keydown.esc.stop="renamingPreset = null"
+                @blur="finishRenamePreset()"
+              />
+              <button
+                v-else
+                type="button"
+                class="preset-name"
+                :title="`Go to ${preset.name} (double-click to rename)`"
+                @click="applyCameraPreset(preset)"
+                @dblclick="startRenamePreset(preset.name)"
+              >
+                {{ preset.name }}
+              </button>
+              <button type="button" class="preset-delete" :aria-label="`Delete ${preset.name}`" @click="deleteCameraPreset(preset.name)">&times;</button>
             </li>
           </ul>
+          <p v-else class="hint">No saved views yet. Save one to jump back to this angle later.</p>
         </div>
         <div v-else-if="activeOverlay === 'hands'" class="overlay-pane hand-pose-browser">
           <div class="hand-side-tabs" role="group" aria-label="Hand side">
@@ -806,10 +1148,6 @@ watch(
             <button type="button" :class="{ on: handSide === 'Left' }" @click="setHandSide('Left')">Left hand</button>
           </div>
           <div class="overlay-controls">
-            <label class="field grow">
-              <span>Find hand poses</span>
-              <input v-model="handPoseSearch" type="search" placeholder="fist, point, open palm" />
-            </label>
             <div class="row">
               <button type="button" class="chip" title="Copy pose and hands" @click="copyHandPose()">Copy</button>
               <button type="button" class="chip" title="Paste hands only" @click="pasteHandOnly()">Paste</button>
@@ -819,7 +1157,7 @@ watch(
           <p v-if="handPoseStatus" class="hint">{{ handPoseStatus }}</p>
           <p v-if="handPoseError" class="hint warn">{{ handPoseError }}</p>
           <p v-if="bundledHandError" class="hint warn">{{ bundledHandError }}</p>
-          <p v-else-if="!matchingHands.length && !visibleHandPoses.length" class="hint">No matching sourced hand poses.</p>
+          <p v-else-if="!matchingHands.length && !visibleHandPoses.length" class="hint">No matching hand poses.</p>
           <div class="pose-grid hand-pose-grid">
             <button v-for="entry in matchingHands" :key="entry.id" type="button" class="pose-tile hand-pose-tile" @click="applyBundledHand(entry)">
               <img v-if="entry.thumb" loading="lazy" :src="refBase + '/hand_poses_imgs/' + encodeURIComponent(entry.thumb)" :alt="entry.name" />
@@ -842,18 +1180,16 @@ watch(
           </div>
         </div>
         <div v-else-if="activeOverlay === 'animations'" class="overlay-pane animation-browser">
-          <label class="field">
-            <span>Find animations</span>
-            <input v-model="clipSearch" type="search" placeholder="walk, run, idle" />
-          </label>
           <p v-if="clipError && clipSummaries.length" class="hint warn">{{ clipError }}</p>
           <p v-if="clipSummaries.length === 0" class="animation-empty">Animations will appear here when you add them.</p>
-          <div v-else class="pose-grid animation-grid">
+          <PageNav v-model:page="animationPage" :count="animationPageCount" />
+          <div v-if="clipSummaries.length" class="pose-grid animation-grid">
             <button
-              v-for="clip in pagedAnimations"
+              v-for="(clip, index) in pagedAnimations"
               :key="clip.id"
               type="button"
               class="pose-tile animation-tile"
+              :style="{ '--i': index }"
               :class="{ on: clip.id === activeClipId }"
               :title="`${clip.name} — ${clip.durationSeconds.toFixed(1)} seconds`"
               @click="selectClip(clip.id)"
@@ -863,11 +1199,6 @@ watch(
               <span class="pose-name">{{ clip.name }}</span>
               <span class="clip-meta">{{ clip.durationSeconds.toFixed(1) }}s</span>
             </button>
-          </div>
-          <div v-if="animationPageCount > 1" class="pager">
-            <button type="button" class="chip" :disabled="animationPage === 0" @click="animationPage = Math.max(0, animationPage - 1)">Previous</button>
-            <span class="hint">Page {{ animationPage + 1 }} of {{ animationPageCount }}</span>
-            <button type="button" class="chip" :disabled="animationPage >= animationPageCount - 1" @click="animationPage = Math.min(animationPageCount - 1, animationPage + 1)">Next</button>
           </div>
           <div v-if="activeClipId" class="animation-transport">
             <button type="button" class="chip" @click="togglePlayback()">{{ playing ? "Pause" : "Play" }}</button>
@@ -882,10 +1213,11 @@ watch(
           <p v-if="!catalog.length" class="hint">
             No models available. See the README to add your own rigged FBX or GLB files.
           </p>
+          <p v-if="catalog.length && !groups.length" class="hint">No models match "{{ modelSearch }}".</p>
           <div v-for="[family, items] in groups" :key="family" class="group">
             <h3>{{ family }}</h3>
-            <div class="tile-grid">
-              <div v-for="m in items" :key="m.id" class="tile-wrap">
+            <div class="tile-grid model-grid">
+              <div v-for="(m, index) in items" :key="m.id" class="tile-wrap" :style="{ '--i': index }">
                 <button
                   class="chip tile"
                   :class="{
@@ -902,7 +1234,7 @@ watch(
                     :alt="m.name"
                   />
                   <span v-else class="thumb placeholder" aria-hidden="true"></span>
-                  <span class="pose-name">{{ m.name }}</span>
+                  <span class="pose-name">{{ loadingId === m.id ? "Adding…" : m.name }}</span>
                 </button>
                 <button
                   type="button"
@@ -922,14 +1254,6 @@ watch(
         <!-- Poses -->
         <div v-else-if="activeOverlay === 'poses'" class="overlay-pane">
           <div class="overlay-controls">
-            <label class="field grow">
-              <span>Search poses</span>
-              <input
-                v-model="poseSearch"
-                type="search"
-                placeholder="e.g. sword, wave, kneel"
-              />
-            </label>
             <label class="field compact">
               <span>Per page</span>
               <input
@@ -959,25 +1283,24 @@ watch(
           <p v-else-if="clipboardStatus" class="hint">{{ clipboardStatus }}</p>
 
           <p v-if="vendorPoseError" class="hint warn">{{ vendorPoseError }}</p>
-          <p v-else-if="!visiblePoses.length && !visibleVendorPoses.length" class="hint">No matching sourced poses.</p>
+          <p v-else-if="!visiblePoses.length && !visibleVendorPoses.length" class="hint">No matching poses.</p>
+          <PageNav v-model:page="bodyPage" :count="Math.ceil(visibleVendorPoses.length / sourcedPageSize)" />
           <div class="pose-grid vendor-grid">
-            <button v-for="pose in packPage(visibleVendorPoses, bodyPage)" :key="pose.id" type="button" class="pose-tile"
+            <button v-for="(pose, index) in packPage(visibleVendorPoses, bodyPage)" :key="pose.id" type="button" class="pose-tile"
+              :style="{ '--i': index }"
               :class="{ on: appliedPoseId === pose.id }" :title="pose.description" @click="applyVendorPose(pose)">
               <img v-if="vendorThumb(pose)" loading="lazy" :src="vendorThumb(pose) ?? undefined" :alt="pose.name" />
               <span class="pose-name">{{ pose.name }}</span>
             </button>
           </div>
-          <div class="pager" v-if="visibleVendorPoses.length">
-            <button type="button" class="chip" :disabled="bodyPage === 0" @click="bodyPage--">Previous</button>
-            <span class="hint">{{ visibleVendorPoses.length }} sourced poses · Page {{ bodyPage + 1 }} of {{ Math.ceil(visibleVendorPoses.length / sourcedPageSize) }}</span>
-            <button type="button" class="chip" :disabled="(bodyPage + 1) * sourcedPageSize >= visibleVendorPoses.length" @click="bodyPage++">Next</button>
-          </div>
+          <PageNav v-if="visiblePoses.length" v-model:page="posePage" :count="posePageCount" />
           <div class="pose-grid">
             <button
-              v-for="pose in pagedPoses"
+              v-for="(pose, index) in pagedPoses"
               :key="pose.id"
               type="button"
               class="pose-tile"
+              :style="{ '--i': index }"
               :class="{ on: appliedPoseId === pose.id }"
               :title="`${pose.name} — ${pose.tags.join(', ')}`"
               @click="applyPose(pose)"
@@ -992,72 +1315,28 @@ watch(
             </button>
           </div>
 
-          <div class="pager" v-if="visiblePoses.length">
-            <button
-              type="button"
-              class="chip"
-              :disabled="posePage === 0"
-              @click="posePage = Math.max(0, posePage - 1)"
-            >
-              Previous
-            </button>
-            <span class="hint">
-              Page {{ posePage + 1 }} of {{ posePageCount }} —
-              {{ visiblePoses.length }}
-              {{ visiblePoses.length === 1 ? "pose" : "poses" }}
-            </span>
-            <button
-              type="button"
-              class="chip"
-              :disabled="posePage >= posePageCount - 1"
-              @click="posePage = Math.min(posePageCount - 1, posePage + 1)"
-            >
-              Next
-            </button>
-          </div>
         </div>
 
         <!-- Props -->
         <div v-else-if="activeOverlay === 'props'" class="overlay-pane">
           <p v-if="propError" class="hint warn">{{ propError }}</p>
 
-          <h3 class="sub">Sourced props</h3>
-          <label class="field"><span>Find props</span><input v-model="vendorPropSearch" type="search" /></label>
+          <p v-if="!propTiles.length" class="hint">No matching props.</p>
+          <PageNav v-model:page="propPackPage" :count="Math.ceil(propTiles.length / sourcedPageSize)" />
           <div class="pose-grid vendor-grid">
-            <button v-for="prop in packPage(visibleVendorProps, propPackPage)" :key="prop.id" type="button" class="pose-tile prop-tile" @click="addVendorProp(prop)">
-              <img v-if="vendorPropThumb(prop)" loading="lazy" :src="vendorPropThumb(prop) ?? undefined" :alt="prop.name" />
-              <span class="pose-name">{{ prop.name }}</span>
+            <button
+              v-for="(tile, index) in packPage(propTiles, propPackPage)"
+              :key="tile.id"
+              type="button"
+              class="pose-tile prop-tile"
+              :style="{ '--i': index }"
+              @click="tile.add()"
+            >
+              <img v-if="tile.thumb" loading="lazy" :src="tile.thumb" :alt="tile.name" />
+              <span v-else class="thumb placeholder" :class="{ idle: !tile.pending }" aria-hidden="true"></span>
+              <span class="pose-name">{{ tile.name }}</span>
             </button>
           </div>
-          <div class="pager" v-if="visibleVendorProps.length">
-            <button type="button" class="chip" :disabled="propPackPage === 0" @click="propPackPage--">Previous</button>
-            <span class="hint">{{ visibleVendorProps.length }} sourced props · Page {{ propPackPage + 1 }} of {{ Math.ceil(visibleVendorProps.length / sourcedPageSize) }}</span>
-            <button type="button" class="chip" :disabled="(propPackPage + 1) * sourcedPageSize >= visibleVendorProps.length" @click="propPackPage++">Next</button>
-          </div>
-          <div v-for="[family, items] in propGroups" :key="family" class="group">
-            <h3>{{ family }}</h3>
-            <div class="chip-grid">
-              <button
-                v-for="p in items"
-                :key="p.id"
-                type="button"
-                class="chip"
-                @click="addProp(p)"
-              >
-                {{ p.name }}
-              </button>
-            </div>
-          </div>
-
-          <label class="file-btn">
-            Import .obj / .glb
-            <input
-              type="file"
-              accept=".obj,.glb,.gltf"
-              hidden
-              @change="onPropFile"
-            />
-          </label>
 
           <div v-if="props.length" class="prop-list">
             <div
@@ -1103,11 +1382,8 @@ watch(
             </div>
           </div>
 
-          <h3 class="sub">Image planes</h3>
-          <p v-if="imagePlanes.length === 0" class="hint">
-            Import an image to compose and check perspective against it.
-          </p>
-          <div v-else class="prop-list">
+          <h3 v-if="imagePlanes.length" class="sub">Image planes</h3>
+          <div v-if="imagePlanes.length" class="prop-list">
             <div
               v-for="plane in imagePlanes"
               :key="plane.id"
@@ -1126,34 +1402,12 @@ watch(
               </span>
             </div>
           </div>
-          <label class="file-btn">
-            Import an image
-            <input type="file" accept="image/*" hidden @change="onImageFile" />
-          </label>
         </div>
 
         <!-- Scenes and save/load -->
         <div v-else-if="activeOverlay === 'scenes'" class="overlay-pane">
           <p v-if="sceneError" class="hint warn">{{ sceneError }}</p>
 
-          <label class="field">
-            <span>Scene name</span>
-            <input v-model="sceneName" type="text" />
-          </label>
-          <div class="row wrap">
-            <button type="button" class="chip" @click="saveCurrentScene()">
-              Save
-            </button>
-            <button type="button" class="chip" @click="exportCurrentScene()">
-              Export file
-            </button>
-            <button type="button" class="chip" @click="undo()" :disabled="!canUndo">
-              Undo
-            </button>
-            <button type="button" class="chip" @click="redo()" :disabled="!canRedo">
-              Redo
-            </button>
-          </div>
 
           <template v-if="savedScenes.length">
             <h3 class="sub">Saved</h3>
@@ -1178,29 +1432,24 @@ watch(
             </div>
           </template>
 
-          <h3 class="sub">Sourced scenes</h3>
-          <label class="field"><span>Find scenes</span><input v-model="scenePackSearch" type="search" placeholder="Search scene names and categories" /></label>
+          <h3 class="sub">Scene library</h3>
           <p v-if="vendorSceneError" class="hint warn">{{ vendorSceneError }}</p>
-          <p v-else-if="!matchingScenes.length && !premadeScenes.length" class="hint">No matching sourced scenes.</p>
-          <div class="scene-list">
-            <button v-for="scene in packPage(matchingScenes, scenePackPage)" :key="scene.id" type="button" class="scene-row"
-              :title="scene.description" @click="applyVendorScene(scene)">{{ scene.name }}</button>
-          </div>
-          <div class="pager" v-if="matchingScenes.length">
-            <button type="button" class="chip" :disabled="scenePackPage === 0" @click="scenePackPage--">Previous</button>
-            <span class="hint">{{ matchingScenes.length }} sourced scenes · Page {{ scenePackPage + 1 }} of {{ Math.ceil(matchingScenes.length / sourcedPageSize) }}</span>
-            <button type="button" class="chip" :disabled="(scenePackPage + 1) * sourcedPageSize >= matchingScenes.length" @click="scenePackPage++">Next</button>
-          </div>
-          <div class="scene-list">
+          <p v-else-if="!sceneTiles.length" class="hint">No matching scenes.</p>
+          <PageNav v-model:page="scenePackPage" :count="Math.ceil(sceneTiles.length / sourcedPageSize)" />
+          <div class="pose-grid scene-grid">
             <button
-              v-for="s in premadeScenes"
-              :key="s.name"
+              v-for="(tile, index) in pagedSceneTiles"
+              :key="tile.id"
               type="button"
-              class="scene-row"
-              :title="s.description"
-              @click="loadPremadeScene(s.name)"
+              class="pose-tile"
+              :style="{ '--i': index }"
+              :title="tile.title"
+              @click="applySceneTile(tile)"
             >
-              {{ s.name }}
+              <img v-if="tile.image" loading="lazy" :src="tile.image" :alt="`${tile.name} preview`" />
+              <img v-else-if="sceneThumbs[tile.id]" :src="sceneThumbs[tile.id] ?? undefined" :alt="`${tile.name} preview`" />
+              <span v-else class="thumb placeholder" :class="{ idle: tile.id in sceneThumbs }" aria-hidden="true"></span>
+              <span class="pose-name">{{ tile.name }}</span>
             </button>
           </div>
         </div>
@@ -1412,6 +1661,7 @@ watch(
         </div>
       </div>
     </section>
+    </Transition>
 
     <aside class="panel panel-left">
       <section>
@@ -1621,6 +1871,12 @@ watch(
 
 <style scoped>
 .app {
+  /* Motion tokens. Slow in, slow out: ease-out for things arriving,
+   * ease-in for things leaving, both short enough to never block input. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --dur-fast: 140ms;
+  --dur-med: 220ms;
   position: relative;
   height: 100%;
 }
@@ -1778,6 +2034,14 @@ button.chip {
   font-size: 11px;
   cursor: pointer;
   text-align: left;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+button.chip:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 button.chip:hover {
@@ -1906,13 +2170,103 @@ button.chip.tile.hasThumb {
   background: linear-gradient(180deg, #1b1f27, #14171d);
 }
 
+.thumb.placeholder.idle {
+  animation: none;
+}
+
 .thumb.placeholder {
   display: block;
+  /* Doherty threshold: a moving shimmer says "working" while thumbnails render. */
+  background: linear-gradient(100deg, #1b1f27 30%, #272c37 50%, #1b1f27 70%);
+  background-size: 300% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* Panels pop from their origin. Transitions, not keyframes, so a panel closed
+ * mid-open reverses from where it is instead of jumping. */
+.pop-enter-active {
+  transition:
+    opacity var(--dur-med) var(--ease-out),
+    transform var(--dur-med) var(--ease-out);
+}
+
+.pop-leave-active {
+  transition:
+    opacity var(--dur-fast) var(--ease-in),
+    transform var(--dur-fast) var(--ease-in);
+}
+
+.pop-enter-from,
+.pop-leave-to {
+  opacity: 0;
+  transform: scale(0.94);
+}
+
+.toast-region {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 64px;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.toast {
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--poseify-accent) 50%, var(--poseify-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--poseify-panel) 94%, transparent);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  color: var(--poseify-text);
+  font-size: 13px;
+}
+
+.toast-enter-active,
+.toast-leave-active {
+  transition:
+    opacity var(--dur-med) var(--ease-out),
+    transform var(--dur-med) var(--ease-out);
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app *,
+  .app *::before,
+  .app *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }
 
 button.chip.tile.loading {
   border-color: var(--poseify-accent);
-  opacity: 0.6;
+  cursor: progress;
+  animation: pulse 900ms var(--ease-out) infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.55;
+  }
 }
 
 /* Compact controls float above the canvas; detailed tools stay in panels. */
@@ -1986,8 +2340,8 @@ button.chip.tile.loading {
 }
 
 .icon-btn {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -1998,7 +2352,9 @@ button.chip.tile.loading {
   font-size: 21px;
   line-height: 1;
   cursor: pointer;
-  transition: background 120ms ease;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 .icon-btn:hover:not(:disabled) {
@@ -2007,10 +2363,13 @@ button.chip.tile.loading {
 
 .icon-btn:active:not(:disabled) {
   background: color-mix(in srgb, var(--poseify-accent) 35%, var(--poseify-panel));
+  transform: scale(0.92);
 }
 
+/* Von Restorff: the open tool is the one thing on the rail that stands out. */
 .icon-btn.on {
   background: color-mix(in srgb, var(--poseify-accent) 60%, var(--poseify-panel));
+  box-shadow: inset 0 -2px 0 var(--poseify-accent);
 }
 
 .icon-btn:disabled {
@@ -2019,8 +2378,8 @@ button.chip.tile.loading {
 }
 
 .icon-btn.close {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   font-size: 20px;
 }
 
@@ -2095,6 +2454,64 @@ button.chip.tile.loading {
   border-radius: 0 8px 8px 0;
 }
 
+.overlay.picker-overlay {
+  /* Capped so two rows of four (8 tiles) fill the view; the rest scrolls.
+   * Centred with left, not transform, so the pop transition owns transform. */
+  --models-width: min(1100px, calc(100vw - 24px));
+  left: calc((100vw - var(--models-width)) / 2);
+  right: auto;
+  bottom: auto;
+  width: var(--models-width);
+  height: min(720px, calc(100vh - 64px));
+}
+
+.model-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.model-grid img,
+.model-grid .thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.model-grid .pose-name {
+  font-size: 13px;
+  color: var(--poseify-text);
+}
+
+/* Staggering: tiles cascade in, capped so long lists don't drag. */
+.model-grid .tile-wrap {
+  animation: tile-in var(--dur-med) var(--ease-out) both;
+  animation-delay: calc(min(var(--i), 11) * 22ms);
+}
+
+.model-grid img {
+  animation: fade-in var(--dur-med) var(--ease-out);
+}
+
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .model-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .overlay-head {
   display: flex;
   align-items: center;
@@ -2146,19 +2563,6 @@ button.chip.tile.loading {
   width: 100%;
 }
 
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 4px 0 2px;
-}
-
-.pager .hint {
-  margin: 0;
-  min-width: 200px;
-  text-align: center;
-}
 
 /* The pose grid's own rule is 2 columns with a 320px cap, sized for the old
  * 216px rail. Inside the overlay it has the full width, so it becomes an
@@ -2746,17 +3150,36 @@ button.chip:disabled {
 
 /* ---- M10: favourites, settings and onboarding tour ---- */
 .fav {
+  /* Fitts's law: a 32px hit area, not just the 14px glyph. */
   position: absolute;
-  top: 4px;
-  right: 6px;
-  padding: 0 2px;
+  top: 2px;
+  right: 2px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 0;
+  border-radius: 6px;
   background: none;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1;
   color: rgba(255, 255, 255, 0.45);
   cursor: pointer;
   user-select: none;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.fav:hover {
+  background: rgb(255 255 255 / 8%);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.fav:active {
+  transform: scale(0.85);
 }
 
 .fav.on {
@@ -2884,15 +3307,244 @@ button.chip:disabled {
 .tour-dots i.on {
   background: #6fb4ff;
 }
+
+/* Every picker shares the model picker's layout: 4 large tiles per row,
+ * readable names, and a staggered entrance. */
+.picker-overlay .pose-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.picker-overlay .pose-tile {
+  padding: 4px 4px 6px;
+  border-radius: 8px;
+  animation: tile-in var(--dur-med) var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 11) * 22ms);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.picker-overlay .pose-tile:hover {
+  border-color: var(--poseify-accent);
+}
+
+.picker-overlay .pose-tile:active {
+  transform: scale(0.97);
+}
+
+.picker-overlay .pose-tile img,
+.picker-overlay .pose-tile .thumb {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.picker-overlay .pose-tile .pose-name {
+  font-size: 12px;
+  color: var(--poseify-text);
+}
+
+@media (max-width: 640px) {
+  .picker-overlay .pose-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.head-btn {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--poseify-border);
+  border-radius: 6px;
+  background: #232833;
+  color: var(--poseify-text);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+.head-btn:hover {
+  border-color: var(--poseify-accent);
+}
+
+.head-btn:active {
+  transform: scale(0.96);
+}
+
+.overlay.camera-overlay {
+  /* Docked under its rail button so the view it controls stays visible. */
+  right: auto;
+  bottom: auto;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - 64px);
+}
+
+.camera-pane {
+  gap: 10px;
+}
+
+.camera-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.camera-views-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.camera-views-head h3 {
+  margin: 0;
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.preset-chips li {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--poseify-border);
+  border-radius: 999px;
+  background: #232833;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.preset-chips li:hover {
+  border-color: var(--poseify-accent);
+}
+
+.preset-name,
+.preset-delete {
+  height: 32px;
+  border: 0;
+  background: none;
+  color: var(--poseify-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.preset-name {
+  padding: 0 4px 0 12px;
+}
+
+.preset-delete {
+  width: 28px;
+  border-radius: 0 999px 999px 0;
+  color: var(--poseify-text-dim);
+  font-size: 16px;
+}
+
+.preset-delete:hover {
+  color: var(--poseify-danger, #ff8080);
+}
+
+.preset-rename {
+  width: 120px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #1a1e26;
+  color: var(--poseify-text);
+  font-size: 12px;
+  outline: 1px solid var(--poseify-accent);
+}
+
+.head-name {
+  width: 160px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--poseify-border);
+  border-radius: 6px;
+  background: #1a1e26;
+  color: var(--poseify-text);
+  font-size: 13px;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+
+.head-name:focus {
+  outline: none;
+  border-color: var(--poseify-accent);
+}
+
+.head-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The field slides open from the search button; width is animated on one
+ * small input only, so the layout cost is negligible. */
+.head-search input {
+  width: 0;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #1a1e26;
+  color: var(--poseify-text);
+  font-size: 13px;
+  opacity: 0;
+  transition:
+    width var(--dur-med) var(--ease-out),
+    padding var(--dur-med) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+}
+
+.head-search.open input {
+  width: min(240px, 40vw);
+  padding: 0 10px;
+  border-color: var(--poseify-border);
+  opacity: 1;
+}
+
+.head-search.open input:focus {
+  outline: none;
+  border-color: var(--poseify-accent);
+}
+
+/* Scene previews keep each composition's own proportions, so the grid is a
+ * masonry of columns rather than equal rows. */
+.picker-overlay .scene-grid {
+  display: block;
+  columns: 4;
+  column-gap: 10px;
+}
+
+.picker-overlay .scene-grid .pose-tile {
+  width: 100%;
+  margin-bottom: 10px;
+  break-inside: avoid;
+}
+
+.picker-overlay .scene-grid .pose-tile img {
+  aspect-ratio: auto;
+  height: auto;
+  background: #0d0d0d;
+}
+
+.picker-overlay .scene-grid .pose-tile .thumb {
+  aspect-ratio: 4 / 5;
+}
+
+@media (max-width: 640px) {
+  .picker-overlay .scene-grid {
+    columns: 2;
+  }
+}
 </style>
-
-
-
-
-
-
-
-
-
-
-

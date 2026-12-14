@@ -154,18 +154,43 @@ async function buildThumbnail(
     return null;
   }
 
+  normaliseForThumbnail(root);
+  return rasterise(gl, root);
+}
+
+/** Frame, render and dispose `root`. Never throws. */
+function rasterise(gl: THREE.WebGLRenderer, root: THREE.Object3D): string | null {
+  if (!scene || !camera) return null;
   try {
-    normaliseForThumbnail(root);
     scene.add(root);
     frame(root, camera);
     gl.render(scene, camera);
-    const url = gl.domElement.toDataURL("image/png");
-    scene.remove(root);
-    disposeTree(root);
-    return url;
+    return gl.domElement.toDataURL("image/png");
   } catch {
     return null;
+  } finally {
+    scene.remove(root);
+    disposeTree(root);
   }
+}
+
+/**
+ * Thumbnail for an object built in code (the procedural props). Shares the
+ * renderer and cache with model thumbnails; resolves null when it cannot render.
+ */
+export async function objectThumbnail(id: string, build: () => THREE.Object3D): Promise<string | null> {
+  const key = `object:${id}`;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const gl = ensureRenderer();
+  let url: string | null = null;
+  try {
+    if (gl) url = rasterise(gl, build());
+  } catch {
+    url = null;
+  }
+  cache.set(key, url);
+  return url;
 }
 
 /**

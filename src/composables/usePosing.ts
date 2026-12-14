@@ -87,6 +87,7 @@ import {
   VENDOR_PROP_CATALOG,
   type VendorPropEntry,
 } from "../props/VendorPropCatalog";
+import { CUSTOM_PROP_CATALOG } from "../props/CustomPropCatalog";
 import {
   centreOnOrigin,
   flattenLibraryProp,
@@ -887,6 +888,24 @@ export function usePosing() {
     fov.value = viewport.value?.environment.getFov() ?? pose.fov;
   }
 
+  /** Rename a saved view. Refuses a name another view already uses. */
+  function renameCameraPreset(from: string, to: string): boolean {
+    const prefsApi = usePreferences();
+    const name = to.trim();
+    const presets = prefsApi.prefs.value.cameraPresets;
+    if (!name || name === from) return false;
+    if (presets.some((preset) => preset.name === name)) {
+      cameraError.value = `A view called "${name}" already exists.`;
+      return false;
+    }
+    prefsApi.set(
+      "cameraPresets",
+      presets.map((preset) => (preset.name === from ? { ...preset, name } : preset)),
+    );
+    cameraError.value = null;
+    return true;
+  }
+
   function deleteCameraPreset(name: string): void {
     const prefsApi = usePreferences();
     prefsApi.set(
@@ -1530,10 +1549,27 @@ export function usePosing() {
   const vendorPropSearch = ref("");
   const vendorPropFamily = ref<string | null>(null);
 
+  // The library props plus the ones scene authors uploaded into library
+  // scenes (props/custom/, mixed units: each carries its own add scale).
+  const PICKER_PROPS: readonly VendorPropEntry[] = [
+    ...VENDOR_PROP_CATALOG,
+    ...CUSTOM_PROP_CATALOG.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      family: "Scene props",
+      tags: entry.name.toLowerCase().split(" "),
+      slug: entry.id,
+      file: `custom/${entry.file}`,
+      premium: false,
+      hasThumb: true,
+      scale: entry.scale,
+    })),
+  ];
+
   /** Vendor prop families, for the group filter. */
   const vendorPropFamilies = computed(() => {
     const set = new Set<string>();
-    for (const entry of VENDOR_PROP_CATALOG) {
+    for (const entry of PICKER_PROPS) {
       // A prop can belong to several families ("Environment,Building"); take
       // them all rather than arbitrarily picking the first.
       for (const part of entry.family.split(",")) {
@@ -1546,7 +1582,7 @@ export function usePosing() {
 
   const visibleVendorProps = computed(() => {
     const needle = vendorPropSearch.value.trim().toLowerCase();
-    return VENDOR_PROP_CATALOG.filter((entry) => {
+    return PICKER_PROPS.filter((entry) => {
       if (
         vendorPropFamily.value &&
         !entry.family.split(",").some((f) => f.trim() === vendorPropFamily.value)
@@ -1586,7 +1622,7 @@ export function usePosing() {
       // The file's baked transform becomes the root's; library props are in
       // centimetres and the scene is in metres.
       const root = flattenLibraryProp(loaded.root);
-      root.scale.multiplyScalar(LIBRARY_PROP_CM_TO_M);
+      root.scale.multiplyScalar(entry.scale ?? LIBRARY_PROP_CM_TO_M);
       // Fan new props out so several do not stack inside one another.
       root.position.x = props.value.length * 0.9;
       centreOnOrigin(root);
@@ -2474,6 +2510,7 @@ export function usePosing() {
     saveCameraPreset,
     applyCameraPreset,
     deleteCameraPreset,
+    renameCameraPreset,
     takeScreenshot,
     setLight,
     setGrid,

@@ -104,7 +104,8 @@ function stripStrings(text: string): string {
  */
 function loopAliases(text: string): Set<string> {
   const names = new Set<string>();
-  for (const match of text.matchAll(/v-for="\(?[^"]*?\(\s*([\w$]+)/g)) {
+  // `v-for="(item, index) in ..."`: the first alias follows the opening paren.
+  for (const match of text.matchAll(/v-for="\(\s*([\w$]+)/g)) {
     names.add(match[1]);
   }
   for (const match of text.matchAll(/v-for="[^"]*?,\s*([\w$]+)\s*\)\s*(?:in|of)/g)) {
