@@ -24,3 +24,6 @@ public/vendor/mocap/clips/*
 dev.log
 
 /src/local-library/
+
+# Asset drop folder for files still to be sorted into the library.
+/missing stuff/
