@@ -1,6 +1,6 @@
 // Bridges the framework-free 3D systems into Vue reactive state.
 
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, triggerRef, watch } from "vue";
 import * as THREE from "three";
 import { Viewport } from "../renderer/Viewport";
 import {
@@ -1478,10 +1478,13 @@ export function usePosing() {
 
   // --------------------------------------------------------------- props
 
-  const props = ref<PlacedProp[]>([]);
+  // shallowRef, like models: a deep ref hands out reactive proxies of the
+  // three.js roots, and scene.remove(proxy) silently misses the real object,
+  // which left the previous scene's props behind on every scene load.
+  const props = shallowRef<PlacedProp[]>([]);
   const selectedPropId = ref<string | null>(null);
   const propError = ref<string | null>(null);
-  const imagePlanes = ref<ImagePlaneEntry[]>([]);
+  const imagePlanes = shallowRef<ImagePlaneEntry[]>([]);
 
   /** Add a built-in prop, centred and resting on the floor. */
   function addProp(config: PropConfig): PlacedProp | null {
@@ -1721,6 +1724,7 @@ export function usePosing() {
     if (placed.attach) {
       detachPropFromBone(placed.root);
       placed.attach = null;
+      triggerRef(props);
       viewport.value?.scene.add(placed.root);
       stopAttachMode();
       attachError.value = null;
@@ -1771,6 +1775,7 @@ export function usePosing() {
     // nest a bone inside a bone. Harmless when it is a plain scene child.
     detachPropFromBone(placed.root);
     placed.attach = attachPropToBone(placed.root, bone);
+    triggerRef(props);
     placed.root.userData.lastAttachBone = boneName;
     attachModeFor.value = null;
     attachError.value = null;
