@@ -2,13 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   collectTags,
   filterPoses,
-  findPose,
   poseFromJson,
   poseToJson,
-  validatePose,
   type Pose,
 } from "../Pose";
-import { POSE_LIBRARY } from "../../../archive/generated/src/pose/PoseLibrary";
 import {
   anglesToPose,
   isValidPose,
@@ -16,33 +13,6 @@ import {
   mirrorPose,
   withBone,
 } from "../PoseAuthoring";
-
-// The 22 bones a standard humanoid rig exposes. Poses must reference only
-// these, otherwise they cannot transfer to any shipped model.
-const CONTRACT_BONES = [
-  "Hips",
-  "Spine",
-  "Spine1",
-  "Spine2",
-  "Neck",
-  "Head",
-  "LeftShoulder",
-  "RightShoulder",
-  "LeftArm",
-  "RightArm",
-  "LeftForeArm",
-  "RightForeArm",
-  "LeftHand",
-  "RightHand",
-  "LeftUpLeg",
-  "RightUpLeg",
-  "LeftLeg",
-  "RightLeg",
-  "LeftFoot",
-  "RightFoot",
-  "LeftToeBase",
-  "RightToeBase",
-];
 
 describe("pose authoring", () => {
   it("converts degrees to a unit quaternion", () => {
@@ -97,120 +67,52 @@ describe("pose authoring", () => {
   });
 });
 
-describe("pose library", () => {
-  it("ships about 100 poses", () => {
-    expect(POSE_LIBRARY.length).toBeGreaterThanOrEqual(90);
-  });
-
-  it("has unique ids", () => {
-    const ids = POSE_LIBRARY.map((p) => p.id);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it("gives every pose a human-readable name", () => {
-    for (const pose of POSE_LIBRARY) {
-      expect(pose.name.length).toBeGreaterThan(0);
-      expect(pose.name).not.toBe(pose.id);
-    }
-  });
-
-  it("tags every pose with at least one category", () => {
-    for (const pose of POSE_LIBRARY) {
-      expect(pose.tags.length).toBeGreaterThan(0);
-    }
-  });
-
-  it("covers every declared pose category", () => {
-    const tags = collectTags(POSE_LIBRARY);
-    for (const required of [
-      "standing",
-      "sitting",
-      "walking",
-      "running",
-      "fighting",
-      "aiming",
-      "kneeling",
-      "lying",
-      "dancing",
-      "gesture",
-    ]) {
-      expect(tags, `missing ${required}`).toContain(required);
-    }
-  });
-
-  it("references only contract bone names", () => {
-    const known = new Set(CONTRACT_BONES);
-    for (const pose of POSE_LIBRARY) {
-      const unknown = Object.keys(pose.bones).filter((b) => !known.has(b));
-      expect(unknown, `${pose.id}: ${unknown.join(",")}`).toEqual([]);
-    }
-  });
-
-  it("stores finite unit quaternions", () => {
-    for (const pose of POSE_LIBRARY) {
-      for (const [bone, q] of Object.entries(pose.bones)) {
-        expect(q.every(Number.isFinite), `${pose.id}.${bone}`).toBe(true);
-        expect(Math.hypot(...q), `${pose.id}.${bone}`).toBeCloseTo(1, 5);
-      }
-    }
-  });
-
-  it("includes a bind-pose entry", () => {
-    const attention = findPose(POSE_LIBRARY, "attention");
-    expect(attention).toBeDefined();
-    expect(Object.keys(attention!.bones)).toHaveLength(0);
-  });
-
-  it("every pose validates against a full contract rig", () => {
-    const known = new Set(CONTRACT_BONES);
-    for (const pose of POSE_LIBRARY) {
-      expect(validatePose(pose, known).ok, pose.id).toBe(true);
-    }
-  });
-
-  it("poses are genuinely distinct from one another", () => {
-    // Guards against a copy-paste mistake yielding 98 identical poses.
-    const signatures = POSE_LIBRARY.map((p) =>
-      JSON.stringify(Object.entries(p.bones).sort()),
-    );
-    expect(new Set(signatures).size).toBeGreaterThan(POSE_LIBRARY.length - 2);
-  });
-});
+// Small, hand-written inputs for the search API; these are not app presets.
+const searchFixtures: Pose[] = [
+  { id: "a", name: "Wave", tags: ["gesture"], bones: {}, source: "authored" },
+  { id: "b", name: "Sword stance", tags: ["fighting"], bones: {}, source: "authored" },
+  { id: "c", name: "Rest", tags: ["lying"], bones: {}, source: "authored" },
+  { id: "d", name: "Low stance", tags: ["kneel", "fighting"], bones: {}, source: "authored" },
+];
 
 describe("filtering and search", () => {
+  it("collects available tags from the supplied poses", () => {
+    expect(collectTags(searchFixtures)).toEqual(["fighting", "gesture", "kneel", "lying"]);
+  });
+
   it("returns everything when no filter is given", () => {
-    expect(filterPoses(POSE_LIBRARY)).toHaveLength(POSE_LIBRARY.length);
+    expect(filterPoses(searchFixtures)).toHaveLength(searchFixtures.length);
   });
 
   it("filters by tag", () => {
-    const fighting = filterPoses(POSE_LIBRARY, { tags: ["fighting"] });
+    const fighting = filterPoses(searchFixtures, { tags: ["fighting"] });
     expect(fighting.length).toBeGreaterThan(0);
-    expect(fighting.length).toBeLessThan(POSE_LIBRARY.length);
+    expect(fighting.length).toBeLessThan(searchFixtures.length);
     for (const pose of fighting) expect(pose.tags).toContain("fighting");
   });
 
   it("treats multiple tags as any-match", () => {
-    const both = filterPoses(POSE_LIBRARY, { tags: ["fighting", "lying"] });
-    const either = POSE_LIBRARY.filter(
+    const both = filterPoses(searchFixtures, { tags: ["fighting", "lying"] });
+    const either = searchFixtures.filter(
       (p) => p.tags.includes("fighting") || p.tags.includes("lying"),
     );
     expect(both).toHaveLength(either.length);
   });
 
   it("searches by name, case-insensitively", () => {
-    const results = filterPoses(POSE_LIBRARY, { search: "WAVE" });
+    const results = filterPoses(searchFixtures, { search: "WAVE" });
     expect(results.length).toBeGreaterThan(0);
     expect(results.every((p) => /wave/i.test(p.name))).toBe(true);
   });
 
   it("searches by tag too", () => {
-    expect(filterPoses(POSE_LIBRARY, { search: "kneel" }).length).toBeGreaterThan(
+    expect(filterPoses(searchFixtures, { search: "kneel" }).length).toBeGreaterThan(
       0,
     );
   });
 
   it("combines search and tag filters", () => {
-    const results = filterPoses(POSE_LIBRARY, {
+    const results = filterPoses(searchFixtures, {
       search: "sword",
       tags: ["fighting"],
     });
@@ -222,7 +124,7 @@ describe("filtering and search", () => {
   });
 
   it("returns nothing for a nonsense query", () => {
-    expect(filterPoses(POSE_LIBRARY, { search: "zzzznotapose" })).toEqual([]);
+    expect(filterPoses(searchFixtures, { search: "zzzznotapose" })).toEqual([]);
   });
 });
 
@@ -259,11 +161,5 @@ describe("serialisation", () => {
     );
     expect(restored).not.toBeNull();
     expect(Object.keys(restored!.bones)).toEqual(["Spine"]);
-  });
-
-  it("round-trips every shipped pose", () => {
-    for (const pose of POSE_LIBRARY) {
-      expect(poseFromJson(poseToJson(pose)), pose.id).toEqual(pose);
-    }
   });
 });

@@ -34,7 +34,8 @@ delete either. Optional CMU motion capture has a separate setup:
 
 ## Local poses and scenes
 
-Copy permission-cleared exports into the Git-ignored directory `src/local-library/`. Use one JSON file per entry: `*.pose.json` for a Poseify pose, `*.scene.json` for a Poseify scene, or `*.hand.json` for a pose with an additional `side` field (`Left` or `Right`). Use unique pose IDs and scene names. Restart the dev server and open Poses, Hands, or Scenes. Empty libraries show no presets. Animation clips remain in the separate Animations picker.
+Copy permission-cleared exports into the Git-ignored directory `src/local-library/`. Use one JSON file per entry: `*.pose.json` for a Poseify pose, `*.scene.json` for a Poseify scene, or `*.hand.json` for a pose with an additional `side` field (`Left` or `Right`). Use unique pose IDs and scene names. Restart the dev server and open Poses, Hands, or Scenes. Empty libraries show no presets. Animation clips remain in the separate Animations picker. Poseify does not
+include the old procedural pose or scene libraries.
 
 ## Contribute
 

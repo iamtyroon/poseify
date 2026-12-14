@@ -7,9 +7,6 @@ import {
   type SceneState,
 } from "../Scene";
 import { History, historyShortcut } from "../History";
-import { PREMADE_SCENES, findPremadeScene, resolvePresetModels } from "../../../archive/generated/src/scene/PremadeScenes";
-import { POSE_LIBRARY } from "../../../archive/generated/src/pose/PoseLibrary";
-import { PROP_CATALOG } from "../../props/PropCatalog";
 
 function sampleScene(): SceneState {
   const scene = emptyScene("Test Scene");
@@ -304,97 +301,5 @@ describe("keyboard shortcuts", () => {
         target: { isContentEditable: true },
       }),
     ).toBeNull();
-  });
-});
-
-describe("premade scenes", () => {
-  const propIds = new Set(PROP_CATALOG.map((p) => p.id));
-
-  it("ships at least 30 scenes", () => {
-    expect(PREMADE_SCENES.length).toBeGreaterThanOrEqual(30);
-  });
-
-  it("has unique names", () => {
-    const names = PREMADE_SCENES.map((s) => s.name);
-    expect(new Set(names).size).toBe(names.length);
-  });
-
-  it("gives every scene a description", () => {
-    for (const scene of PREMADE_SCENES) {
-      expect(scene.description.length, scene.name).toBeGreaterThan(0);
-    }
-  });
-
-  it("adapts premade scenes to local model IDs without changing the originals", () => {
-    const models = ["my-first.fbx", "my-second.glb"];
-    const originals = JSON.stringify(PREMADE_SCENES);
-    const adapted = resolvePresetModels(PREMADE_SCENES, models);
-    expect(adapted).toHaveLength(PREMADE_SCENES.length);
-    expect(adapted.every((scene) => scene.models.every((m) => models.includes(m.id)))).toBe(true);
-    expect(JSON.stringify(PREMADE_SCENES)).toBe(originals);
-    expect(resolvePresetModels(PREMADE_SCENES, [])).toEqual([]);
-  });
-
-  it("references only props that exist", () => {
-    const bad: string[] = [];
-    for (const scene of PREMADE_SCENES) {
-      for (const p of scene.props) {
-        if (p.id && !propIds.has(p.id)) bad.push(`${scene.name}: ${p.id}`);
-      }
-    }
-    expect(bad).toEqual([]);
-  });
-
-  it("every scene has at least one model", () => {
-    for (const scene of PREMADE_SCENES) {
-      expect(scene.models.length, scene.name).toBeGreaterThan(0);
-    }
-  });
-
-  it("poses come from the shipped pose library", () => {
-    for (const scene of PREMADE_SCENES) {
-      for (const m of scene.models) {
-        // The authored bind pose ("attention") is intentionally empty, so an
-        // empty record is valid; what must never happen is a non-empty pose
-        // full of values the library never produced.
-        for (const q of Object.values(m.pose)) {
-          expect(q.length, `${scene.name}:${m.id}`).toBe(4);
-          expect(q.every(Number.isFinite), `${scene.name}:${m.id}`).toBe(true);
-        }
-      }
-    }
-    expect(POSE_LIBRARY.length).toBeGreaterThan(50);
-  });
-
-  it("at least one scene uses a non-empty pose", () => {
-    const used = PREMADE_SCENES.flatMap((s) => s.models).filter(
-      (m) => Object.keys(m.pose).length > 0,
-    );
-    expect(used.length).toBeGreaterThan(0);
-  });
-
-  it("serialises and parses back without loss", () => {
-    for (const scene of PREMADE_SCENES) {
-      const restored = parseScene(sceneToJson(scene));
-      expect(restored, scene.name).not.toBeNull();
-      expect(restored!.models.length).toBe(scene.models.length);
-      expect(restored!.props.length).toBe(scene.props.length);
-    }
-  });
-
-  it("finds a scene by name", () => {
-    const first = PREMADE_SCENES[0];
-    expect(findPremadeScene(first.name)?.name).toBe(first.name);
-    expect(findPremadeScene("nope")).toBeUndefined();
-  });
-
-  it("uses a usable camera and light in every scene", () => {
-    for (const scene of PREMADE_SCENES) {
-      expect(scene.camera.position.every(Number.isFinite), scene.name).toBe(true);
-      expect(scene.camera.fov).toBeGreaterThan(5);
-      expect(scene.camera.fov).toBeLessThan(120);
-      expect(scene.light.elevation, scene.name).toBeGreaterThan(0);
-      expect(scene.light.elevation, scene.name).toBeLessThan(180);
-    }
   });
 });

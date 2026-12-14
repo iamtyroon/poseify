@@ -11,12 +11,6 @@ import {
   withoutHandBones,
   type HandPose,
 } from "../HandPose";
-import {
-  HAND_POSE_LIBRARY,
-  collectHandTags,
-  findHandPose,
-  handPosesForSide,
-} from "../../../archive/generated/src/pose/HandPoseLibrary";
 import { ALL_BONES, FULL_PARENTS, HAND_BONES } from "../../rig/RigContract";
 
 /**
@@ -129,94 +123,18 @@ describe("hand pose authoring", () => {
   });
 });
 
-describe("hand pose library", () => {
-  it("ships the nine starter poses for both sides", () => {
-    expect(handPosesForSide("Left")).toHaveLength(9);
-    expect(handPosesForSide("Right")).toHaveLength(9);
-    expect(HAND_POSE_LIBRARY).toHaveLength(18);
-  });
-
-  it("includes every pose the objective names", () => {
-    const names = handPosesForSide("Left").map((p) => p.name);
-    for (const expected of [
-      "Relaxed open hand",
-      "Loose fist",
-      "Pointing",
-      "Peace sign",
-      "Gripping cylinder",
-      "Gripping sphere",
-      "Flat palm",
-      "Prayer",
-      "Thumbs up",
-    ]) {
-      expect(names).toContain(expected);
-    }
-  });
-
-  it("only ever references finger bones", () => {
-    for (const pose of HAND_POSE_LIBRARY) {
-      for (const bone of Object.keys(pose.bones)) {
-        expect(HAND_BONES).toContain(bone);
-      }
-    }
-  });
-
-  it("emits unit-length quaternions", () => {
-    for (const pose of HAND_POSE_LIBRARY) {
-      for (const q of Object.values(pose.bones)) {
-        expect(Math.hypot(...q)).toBeCloseTo(1, 10);
-      }
-    }
-  });
-
-  it("curls the relaxed hand only slightly, unlike a fist", () => {
-    // A flat relaxed hand and a flat fist are the same pose, which is the bug
-    // this guards: a resting hand is never straight.
-    const relaxed = findHandPose("relaxed_open_left")!;
-    const fist = findHandPose("loose_fist_left")!;
-    expect(relaxed.bones.LeftHandIndex1[0]).not.toBeCloseTo(
-      fist.bones.LeftHandIndex1[0],
-      3,
-    );
-  });
-
-  it("extends only the index when pointing", () => {
-    const point = findHandPose("pointing_left")!;
-    const index = Math.hypot(...point.bones.LeftHandIndex1) ;
-    expect(index).toBeCloseTo(1, 10);
-    // The middle must stay curled, which is a different rotation from the index.
-    expect(point.bones.LeftHandMiddle1[0]).not.toBeCloseTo(
-      point.bones.LeftHandIndex1[0],
-      3,
-    );
-  });
-
-  it("mirrors the right hand rather than copying it", () => {
-    const left = findHandPose("loose_fist_left")!;
-    const right = findHandPose("loose_fist_right")!;
-    expect(right.side).toBe("Right");
-    // Curl is preserved; spread and twist are reflected.
-    expect(right.bones.RightHandIndex1[0]).toBeCloseTo(left.bones.LeftHandIndex1[0], 10);
-    expect(right.bones.RightHandIndex1[1]).toBeCloseTo(-left.bones.LeftHandIndex1[1], 10);
-    expect(right.bones.RightHandIndex1[2]).toBeCloseTo(-left.bones.LeftHandIndex1[2], 10);
-  });
-
-  it("collects tags for filtering", () => {
-    const tags = collectHandTags();
-    expect(tags).toContain("relaxed");
-    expect(tags).toContain("grip");
-    expect([...tags].sort()).toEqual(tags);
-  });
-
-  it("has unique ids", () => {
-    expect(new Set(HAND_POSE_LIBRARY.map((p) => p.id)).size).toBe(
-      HAND_POSE_LIBRARY.length,
-    );
-  });
-});
+// Hand-written joint inputs for skeleton tests, not picker assets.
+const fingerRotation = [0.38, 0, 0, 0.924] as const;
+const handFixture: HandPose = {
+  id: "test-hand",
+  name: "Test hand",
+  tags: [],
+  side: "Left",
+  bones: { LeftHandIndex1: [...fingerRotation], LeftHandMiddle1: [...fingerRotation] },
+};
 
 describe("missing-bone reporting", () => {
-  const pose = findHandPose("loose_fist_left")!;
+  const pose = handFixture;
 
   it("reports nothing missing on a full rig", () => {
     expect(missingHandBones(pose, new Set(ALL_BONES))).toEqual([]);
@@ -243,7 +161,7 @@ describe("applyHandPose on a real skeleton", () => {
   it("applies to finger bones and leaves every body bone bit-identical", () => {
     const sk = makeHanded();
     const bodyBefore = sk.getPose();
-    const missing = sk.applyHandPose(findHandPose("loose_fist_left")!.bones);
+    const missing = sk.applyHandPose(handFixture.bones);
     expect(missing).toEqual([]);
 
     const after = sk.getPose();
@@ -259,7 +177,7 @@ describe("applyHandPose on a real skeleton", () => {
   it("moves the finger bones, so the hand is genuinely independent", () => {
     const sk = makeHanded();
     expect(Object.keys(sk.getHandPose())).toHaveLength(0);
-    sk.applyHandPose(findHandPose("pointing_left")!.bones);
+    sk.applyHandPose(handFixture.bones);
     expect(Object.keys(sk.getHandPose()).length).toBeGreaterThan(0);
     for (const bone of Object.keys(sk.getHandPose())) {
       expect(HAND_BONES).toContain(bone);
@@ -268,7 +186,7 @@ describe("applyHandPose on a real skeleton", () => {
 
   it("reports missing bones instead of throwing on a body-only model", () => {
     const sk = makeBodyOnly();
-    const missing = sk.applyHandPose(findHandPose("loose_fist_left")!.bones);
+    const missing = sk.applyHandPose(handFixture.bones);
     expect(missing.length).toBeGreaterThan(0);
     // The model has no fingers at all, so every finger bone must be reported.
     for (const name of missing) {
@@ -283,7 +201,7 @@ describe("applyHandPose on a real skeleton", () => {
   });
 
   it("transfers a hand pose to 1e-6 across two differently-built rigs", () => {
-    const source = findHandPose("grip_cylinder_left")!;
+    const source = handFixture;
     const a = makeHanded();
     const b = makeHanded();
     a.applyHandPose(source.bones);
@@ -300,7 +218,7 @@ describe("applyHandPose on a real skeleton", () => {
   it("resetHandPose clears the fingers and leaves the body", () => {
     const sk = makeHanded();
     sk.applyPose({ Spine: [0, 0.2, 0, 0.98] });
-    sk.applyHandPose(findHandPose("loose_fist_left")!.bones);
+    sk.applyHandPose(handFixture.bones);
     expect(Object.keys(sk.getHandPose()).length).toBeGreaterThan(0);
 
     sk.resetHandPose();
@@ -313,7 +231,7 @@ describe("hand and body payloads stay separate", () => {
   it("mutating a hand pose cannot change a body bone", () => {
     const body = { Spine: [0, 0.3, 0, 0.954], Hips: [0, 0, 0.1, 0.995] };
     const snapshot = JSON.stringify(body);
-    const merged = withHandPose(body, findHandPose("pointing_left")!);
+    const merged = withHandPose(body, handFixture);
     expect(JSON.stringify(body)).toBe(snapshot);
     // The merge produced a new object rather than editing the caller's.
     expect(merged).not.toBe(body);
@@ -322,7 +240,7 @@ describe("hand and body payloads stay separate", () => {
 
   it("withHandPose leaves the body bones identical", () => {
     const body = { Spine: [0, 0.3, 0, 0.954] };
-    const merged = withHandPose(body, findHandPose("peace_sign_left")!);
+    const merged = withHandPose(body, handFixture);
     expect(merged.Spine).toBe(body.Spine);
     expect(Object.keys(merged).length).toBeGreaterThan(1);
   });
@@ -332,7 +250,7 @@ describe("hand and body payloads stay separate", () => {
     // model with hands applied must not carry them either.
     const combined = withHandPose(
       { Spine: [0, 0.3, 0, 0.954], LeftHand: [0, 0, 0, 1], RightArm: [0, 0, 0.2, 0.98] },
-      findHandPose("loose_fist_left")!,
+      handFixture,
     );
     const stripped = withoutHandBones(combined);
     expect(Object.keys(stripped).sort()).toEqual(["RightArm", "Spine"]);
@@ -345,7 +263,7 @@ describe("hand and body payloads stay separate", () => {
     // applyPose resets every authored rotation before applying, so this is the
     // case that proves the two channels need separate entry points.
     const sk = makeHanded();
-    sk.applyHandPose(findHandPose("loose_fist_left")!.bones);
+    sk.applyHandPose(handFixture.bones);
     const handsBefore = sk.getHandPose();
     sk.applyPose({ Spine: [0, 0.2, 0, 0.98] });
     const handsAfter = sk.getHandPose();
@@ -355,7 +273,3 @@ describe("hand and body payloads stay separate", () => {
     expect(Object.keys(handsBefore).length).toBeGreaterThan(0);
   });
 });
-
-
-
-

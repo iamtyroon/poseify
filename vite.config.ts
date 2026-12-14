@@ -20,7 +20,7 @@ export default defineConfig(({ command }) => {
   return {
     plugins: [vue()],
     server: {
-      fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/archive/generated/**"] },
+      fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**"] },
     },
     resolve: {
       alias: {
