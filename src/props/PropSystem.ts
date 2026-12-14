@@ -20,7 +20,14 @@ export type PropBuilderId =
   | "crate"
   | "cylinder"
   | "cone"
-  | "plane";
+  | "plane"
+  // Reference-library scene shapes: 1 m unit primitives, centred on their origin.
+  | "shape_cube"
+  | "shape_cone"
+  | "shape_cylinder"
+  | "shape_dodecahedron"
+  | "shape_sphere"
+  | "shape_torus";
 
 export interface PropConfig {
   id: string;
@@ -36,6 +43,28 @@ export interface PropConfig {
 export interface LoadedProp {
   config: PropConfig;
   root: THREE.Object3D;
+}
+
+/**
+ * Move a library prop's baked mesh transform up onto its root.
+ *
+ * Library prop files hold a single mesh node carrying the exporter's -90 deg X
+ * axis fix and the prop's default scale. Scenes save that node's transform, so
+ * a scene transform must REPLACE it, not stack on top. After this the root
+ * carries the whole transform and the mesh node is identity, so setting the
+ * root from a scene (or a saved Poseify scene) lands exactly where it should.
+ */
+export function flattenLibraryProp(root: THREE.Object3D): THREE.Object3D {
+  if (root.children.length !== 1) return root;
+  const node = root.children[0];
+  root.updateMatrix();
+  node.updateMatrix();
+  root.matrix.multiply(node.matrix).decompose(root.position, root.quaternion, root.scale);
+  node.position.set(0, 0, 0);
+  node.quaternion.identity();
+  node.scale.set(1, 1, 1);
+  root.updateMatrixWorld(true);
+  return root;
 }
 
 function axisExtent(box: THREE.Box3, axis: "x" | "y" | "z"): number {

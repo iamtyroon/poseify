@@ -19,6 +19,7 @@
 
 import * as THREE from "three";
 import { resolveContractBoneName } from "../rig/Retargeter";
+import { HIP_BONE } from "../rig/RigContract";
 import { findProp } from "../props/PropCatalog";
 import { sceneModelPoseifyId } from "./SceneModelMap";
 import {
@@ -35,10 +36,13 @@ export const VENDOR_SCENE_BASE = "/reference/library/scenes";
 /** Vendor world units are centimetres; Poseify works in metres. */
 const CM_TO_M = 0.01;
 
+
 // --- the vendor payload, as far as we care about it -----------------------
 
 interface VendorBone {
   rotation?: { x?: number; y?: number; z?: number };
+  position?: { x?: number; y?: number; z?: number };
+  scale?: { x?: number; y?: number; z?: number };
 }
 
 interface VendorObject {
@@ -170,12 +174,18 @@ function vec3(
  * visible geometry.
  */
 const BASIC_SHAPE_ALIAS: Record<number, string> = {
-  1: "crate", // Cube
-  2: "cone",
-  3: "cylinder",
-  4: "ball", // Dodecahedron
-  5: "ball", // Sphere
-  6: "plane", // Torus
+  1: "shape_cube",
+  2: "shape_cone",
+  3: "shape_cylinder",
+  4: "shape_dodecahedron",
+  5: "shape_sphere",
+  6: "shape_torus",
+};
+
+/** Scene prop ids whose file the library already holds under another id. */
+const PROP_ID_ALIAS: Record<number, string> = {
+  191: "v60", // Mustang GT - Low Poly
+  559: "v558", // Shelter1 Closed
 };
 
 /** Euler radians (vendor XYZ order) -> quaternion tuple. */
@@ -206,21 +216,47 @@ function vendorBonesToPose(bones: VendorBone[] | null | undefined): PoseData {
       entry as Record<string, VendorBone>,
     )) {
       if (!data || typeof data !== "object") continue;
-      const contract = resolveContractBoneName(sourceName);
-      if (!contract) continue;
-      const [x, y, z, w] = eulerToQuat(data.rotation);
-      // A bone with an identity rotation carries no information, and writing
-      // it would fight the bind pose on models whose rest orientation differs.
-      const identityish =
-        Math.abs(x) < 1e-6 &&
-        Math.abs(y) < 1e-6 &&
-        Math.abs(z) < 1e-6 &&
-        Math.abs(w - 1) < 1e-6;
-      if (identityish) continue;
-      pose[contract] = [x, y, z, w];
+      // Bones with no humanoid name (a tail, extra toes, a horse's cannon
+      // bones) keep the rig's own name: dropping them left those limbs at bind
+      // and swung tails and hooves through the floor.
+      const name = resolveContractBoneName(sourceName) ?? sourceName;
+      // Absolute local rotation: identity is a real value here (it differs
+      // from the bind on most bones), so every bone is kept.
+      pose[name] = eulerToQuat(data.rotation);
     }
   }
   return pose;
+}
+
+/**
+ * A saved field of the hip bone, in the rig's own bone space.
+ *
+ * position: where the scene actually places a figure (and how low it
+ * crouches); the model object itself usually sits at the origin.
+ * scale: how the scene resizes or reproportions the whole figure (~500
+ * scenes); scale on the root bone carries down to every descendant.
+ * Same rig family as ours, so both apply as-is.
+ */
+function vendorHips(
+  bones: VendorBone[] | null | undefined,
+  field: "position" | "scale",
+): [number, number, number] | undefined {
+  if (!Array.isArray(bones)) return undefined;
+  const fallback: [number, number, number] = field === "scale" ? [1, 1, 1] : [0, 0, 0];
+  let rootValue: VendorBone["position"];
+  for (const entry of bones) {
+    if (!entry || typeof entry !== "object") continue;
+    for (const [sourceName, data] of Object.entries(entry as Record<string, VendorBone>)) {
+      const value = data?.[field];
+      if (!value) continue;
+      if (resolveContractBoneName(sourceName) === HIP_BONE) return vec3(value, fallback);
+      // Bones are saved root-first: on a rig with no hips (the horse's
+      // Pelvis) the first one is the root that places the figure.
+      rootValue ??= value;
+    }
+  }
+  if (rootValue) return vec3(rootValue, fallback);
+  return undefined;
 }
 
 // --- conversion ------------------------------------------------------------
@@ -269,6 +305,9 @@ export function convertVendorScene(
       const model: SceneModel = {
         id: poseifyId,
         pose: vendorBonesToPose(obj.bones),
+        poseSpace: "absolute",
+        rootPosition: vendorHips(obj.bones, "position"),
+        rootScale: vendorHips(obj.bones, "scale"),
         transform: {
           position: vec3(obj.position, [0, 0, 0]).map((n) => n * CM_TO_M) as [number, number, number],
           rotation: eulerToQuat(obj.rotation),
@@ -288,7 +327,7 @@ export function convertVendorScene(
       // Vendor prop ids are numeric; the generated prop catalogue namespaces
       // them as `v<id>` so they cannot collide with the built-in props. The six
       // basic shapes are 403 on the CDN and fall back to a built-in primitive.
-      const propId = BASIC_SHAPE_ALIAS[id] ?? `v${id}`;
+      const propId = BASIC_SHAPE_ALIAS[id] ?? PROP_ID_ALIAS[id] ?? `v${id}`;
       if (!findProp(propId)) {
         // A prop whose FBX 403'd, or one the app no longer lists. The scene
         // still loads without it rather than failing whole.
@@ -301,7 +340,15 @@ export function convertVendorScene(
         transform: {
           position: vec3(obj.position, [0, 0, 0]).map((n) => n * CM_TO_M) as [number, number, number],
           rotation: eulerToQuat(obj.rotation),
-          scale: vec3(obj.scale, [1, 1, 1]),
+          // The saved transform is the prop file's mesh node, so it replaces
+          // that node's baked transform (see flattenLibraryProp). The scene is
+          // in centimetres, so a library prop's scale converts like a position.
+          // Basic shapes are 1 m unit primitives and take the scale as-is.
+          scale: vec3(obj.scale, [1, 1, 1]).map((n) => (propId.startsWith("shape_") ? n : n * CM_TO_M)) as [
+            number,
+            number,
+            number,
+          ],
         },
         state: obj.isHidden ? { hidden: true } : undefined,
       };

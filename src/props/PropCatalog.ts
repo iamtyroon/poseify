@@ -234,7 +234,25 @@ function buildPlane(): THREE.Object3D {
   return root;
 }
 
+// Reference-library scene shapes, 1 m on a side (the library's 100 cm unit
+// primitives), centred on their origin as the scenes place them.
+const SHAPE_GREY = 0xbdbdbd;
+function unitShape(geometry: THREE.BufferGeometry): THREE.Object3D {
+  const mesh = new THREE.Mesh(geometry, material(SHAPE_GREY, 0.8));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  const root = new THREE.Group();
+  root.add(mesh);
+  return root;
+}
+
 const BUILDERS: Record<PropBuilderId, () => THREE.Object3D> = {
+  shape_cube: () => unitShape(new THREE.BoxGeometry(1, 1, 1)),
+  shape_cone: () => unitShape(new THREE.ConeGeometry(0.5, 1, 32)),
+  shape_cylinder: () => unitShape(new THREE.CylinderGeometry(0.5, 0.5, 1, 32)),
+  shape_dodecahedron: () => unitShape(new THREE.DodecahedronGeometry(0.5)),
+  shape_sphere: () => unitShape(new THREE.SphereGeometry(0.5, 32, 16)),
+  shape_torus: () => unitShape(new THREE.TorusGeometry(0.5, 0.2, 16, 48)),
   chair: buildChair,
   table: buildTable,
   barrel: buildBarrel,
@@ -273,6 +291,18 @@ const sourcedProps = new Map<string, PropConfig>(VENDOR_PROP_CATALOG.map((entry)
   id: entry.id, name: entry.name.trim(), family: entry.family, tags: entry.tags,
   size: [1, 1, 1], path: `${VENDOR_PROP_BASE}/${encodeURIComponent(entry.file)}`,
 }]));
+/** Shapes used only by reference-library scenes; not listed in the props picker. */
+export const SCENE_SHAPES: readonly PropConfig[] = (
+  ["cube", "cone", "cylinder", "dodecahedron", "sphere", "torus"] as const
+).map((shape) => ({
+  id: `shape_${shape}`,
+  name: shape[0].toUpperCase() + shape.slice(1),
+  family: "scene shapes",
+  tags: [shape, "primitive"],
+  size: [1, 1, 1] as [number, number, number],
+  procedural: `shape_${shape}` as PropBuilderId,
+}));
+
 export function findProp(id: string): PropConfig | undefined {
-  return sourcedProps.get(id) ?? PROP_CATALOG.find((p) => p.id === id);
+  return sourcedProps.get(id) ?? PROP_CATALOG.find((p) => p.id === id) ?? SCENE_SHAPES.find((p) => p.id === id);
 }

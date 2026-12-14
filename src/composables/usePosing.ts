@@ -56,7 +56,7 @@ import {
 } from "../pose/VendorPoseLibrary";
 import { PoseClipboard, randomPoseIndex } from "../pose/PoseClipboard";
 import { canApplyHandPose, missingHandBones, type HandPose } from "../pose/HandPose";
-import type { HandSide } from "../rig/RigContract";
+import { type HandSide } from "../rig/RigContract";
 import {
   mirrorLimb,
   mirrorPose,
@@ -89,6 +89,7 @@ import {
 } from "../props/VendorPropCatalog";
 import {
   centreOnOrigin,
+  flattenLibraryProp,
   loadPropFromFile,
   measure,
   snapToFloor,
@@ -388,7 +389,8 @@ export function usePosing() {
    * the horse and the mermaids have no fingers, and an artist who presses a
    * hand pose and sees nothing happen has no way to tell why.
    */
-  function applyHandPose(pose: HandPose): boolean {
+  /** `absolute`: the bones hold full local rotations (reference library data). */
+  function applyHandPose(pose: HandPose, absolute = false): boolean {
     const skeleton = activeSkeleton();
     if (!skeleton) {
       handPoseError.value = "Add and select a model first.";
@@ -404,7 +406,7 @@ export function usePosing() {
         `missing ${missing.length} finger bone(s) (${shown}${more}).`;
       return false;
     }
-    skeleton.applyHandPose(pose.bones);
+    skeleton.applyHandPose(absolute ? skeleton.fromAbsolute(pose.bones) : pose.bones);
     handPoseError.value = null;
     handPoseStatus.value = `Applied ${pose.name} to the ${pose.side.toLowerCase()} hand`;
     commit();
@@ -1283,7 +1285,8 @@ export function usePosing() {
           `missing ${unknown.length} bone(s) (${unknown.slice(0, 3).join(", ")}).`;
         return false;
       }
-      active.skeleton.applyPose(pose.bones);
+      // Library poses store absolute rotations.
+      active.skeleton.applyPose(active.skeleton.fromAbsolute(pose.bones));
       appliedPoseId.value = pose.id;
       poseError.value = null;
       commit();
@@ -1570,6 +1573,7 @@ export function usePosing() {
    * FBXLoader is dynamically imported inside the loader, so the picker stays
    * cheap until one of these is actually clicked.
    */
+  const LIBRARY_PROP_CM_TO_M = 0.01;
   async function addVendorProp(entry: VendorPropEntry): Promise<void> {
     const vp = viewport.value;
     if (!vp) return;
@@ -1579,7 +1583,10 @@ export function usePosing() {
       const loaded = await loadModelFromURL(`${VENDOR_PROP_BASE}/${entry.file}`, {
         renderer: vp.renderer,
       });
-      const root = loaded.root;
+      // The file's baked transform becomes the root's; library props are in
+      // centimetres and the scene is in metres.
+      const root = flattenLibraryProp(loaded.root);
+      root.scale.multiplyScalar(LIBRARY_PROP_CM_TO_M);
       // Fan new props out so several do not stack inside one another.
       root.position.x = props.value.length * 0.9;
       centreOnOrigin(root);
@@ -1949,6 +1956,8 @@ export function usePosing() {
       models: models.value.map((m) => ({
         id: m.config.id,
         pose: m.skeleton.getPose(),
+        rootPosition: m.skeleton.getRootBone()?.position.toArray(),
+        rootScale: m.skeleton.getRootBone()?.scale.toArray(),
         transform: {
           position: [m.root.position.x, m.root.position.y, m.root.position.z],
           rotation: [
@@ -2062,7 +2071,8 @@ export function usePosing() {
           requireHands: false,
           bindHands: true,
         });
-        skeleton.applyPose(spec.pose, spec.rootOffset);
+        const pose = spec.poseSpace === "absolute" ? skeleton.fromAbsolute(spec.pose) : spec.pose;
+        skeleton.applyPose(pose, spec.rootOffset, spec.rootPosition, spec.rootScale);
         models.value = [
           ...models.value,
           {
@@ -2090,7 +2100,7 @@ export function usePosing() {
         if (config.procedural) root = buildProp(config.procedural);
         else if (config.path) {
           const { loadModelFromURL } = await import("../models/ModelLoader");
-          root = (await loadModelFromURL(config.path, { renderer: vp.renderer })).root;
+          root = flattenLibraryProp((await loadModelFromURL(config.path, { renderer: vp.renderer })).root);
         } else {
           missing.push(config.name);
           continue;

@@ -163,16 +163,8 @@ export function vendorBonesToPoseData(raw: unknown): PoseData {
       const q = new THREE.Quaternion().setFromEuler(
         new THREE.Euler(num(r.x), num(r.y), num(r.z), "XYZ"),
       );
-      // A bone at identity carries no information; writing it would fight the
-      // bind pose on models whose rest orientation differs from the vendor's.
-      if (
-        Math.abs(q.x) < 1e-6 &&
-        Math.abs(q.y) < 1e-6 &&
-        Math.abs(q.z) < 1e-6 &&
-        Math.abs(q.w - 1) < 1e-6
-      ) {
-        continue;
-      }
+      // These are ABSOLUTE local rotations (identity is a real value), so every
+      // bone is kept; apply through PosableSkeleton.fromAbsolute.
       pose[contract] = [q.x, q.y, q.z, q.w];
     }
   }

@@ -6,6 +6,7 @@ import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { findModel, normaliseToMetres } from "../../models/ModelCatalog";
 import { restoreSkinBindPose } from "../../models/ModelLoader";
 import { PosableSkeleton } from "../PosableSkeleton";
+import { clonePosable } from "../../scene/SceneThumbnail";
 
 // Loads a real catalogue FBX the way the app does, then checks that building
 // a PosableSkeleton leaves the skin exactly on the mesh at rest. Recomputing
@@ -47,5 +48,26 @@ describe("skin integrity on real rigs", () => {
     const { root, config } = loadReal(id);
     new PosableSkeleton(root, config, { requireHands: false, bindHands: true });
     expect(restSkinError(root)).toBeLessThan(1e-3);
+  });
+
+  it("a moved clone (as the scene previews use) also stays on its mesh", () => {
+    const { root, config } = loadReal("realistic_woman");
+    const clone = clonePosable(root);
+    clone.position.set(-2, 0, 2);
+    new PosableSkeleton(clone, config, { requireHands: false, bindHands: true });
+    expect(restSkinError(clone)).toBeLessThan(1e-3);
+  });
+});
+
+describe("animal scene poses", () => {
+  it("a humanoid-named cat poses its tail without exposing it as a joint handle", () => {
+    const { root, config } = loadReal("cat");
+    const skeleton = new PosableSkeleton(root, config, { requireHands: false, bindHands: true });
+    const handles = skeleton.getBoneNames().length;
+    const tail = root.getObjectByName("Tail001")!;
+    const before = tail.quaternion.clone();
+    skeleton.applyPose({ Tail001: [0.5, 0, 0, Math.sqrt(0.75)] });
+    expect(tail.quaternion.angleTo(before)).toBeGreaterThan(0.1);
+    expect(skeleton.getBoneNames().length).toBe(handles);
   });
 });

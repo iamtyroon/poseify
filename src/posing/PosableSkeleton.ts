@@ -37,6 +37,10 @@ export class PosableSkeleton {
   // contractName -> bone. The only addressable surface for posing.
   readonly bones: Map<string, THREE.Bone> = new Map();
 
+  // A humanoid's non-contract joints (tail, extra toes), by their own name.
+  // Poses can address them; the UI cannot, so no extra handles appear.
+  private readonly extraBones: Map<string, THREE.Bone> = new Map();
+
   // Local rotation authored per bone, as [x,y,z,w]. Source of truth.
   private readonly rotations: PoseData = {};
 
@@ -99,21 +103,37 @@ export class PosableSkeleton {
     }
     // Every other real joint is still posable by its own name, so any rig
     // gets a handle per bone. Humanoids already expose their contract set.
-    if (!retarget.ok) this.addRemainingBones();
+    this.addRemainingBones(retarget.ok ? this.extraBones : this.bones);
 
     // IK chains are humanoid limbs; other rigs pose by FK only.
     if (options.enableIK !== false && retarget.ok) this.setupIK();
   }
 
-  private addRemainingBones(): void {
+  private addRemainingBones(into: Map<string, THREE.Bone>): void {
     const mapped = new Set(this.bones.values());
     this.root.traverse((o) => {
       if (!(o instanceof THREE.Bone) || mapped.has(o) || isControlBone(o.name)) return;
       let name = o.name || "Bone";
-      for (let n = 2; this.bones.has(name); n += 1) name = `${o.name || "Bone"} ${n}`;
-      this.bones.set(name, o);
+      for (let n = 2; this.bones.has(name) || into.has(name); n += 1) name = `${o.name || "Bone"} ${n}`;
+      into.set(name, o);
       this.restQuaternions.set(name, o.quaternion.clone());
     });
+  }
+
+  /** Hips, or on a rig without them (the horse's Pelvis) its top bone. */
+  getRootBone(): THREE.Bone | undefined {
+    const hips = this.bones.get(HIP_BONE);
+    if (hips) return hips;
+    let top: THREE.Bone | undefined;
+    this.root.traverse((o) => {
+      if (!top && o instanceof THREE.Bone && !(o.parent instanceof THREE.Bone) && !isControlBone(o.name)) top = o;
+    });
+    return top;
+  }
+
+  /** Any bone a pose may address: contract joints, then the rig's extras. */
+  private poseBone(name: string): THREE.Bone | undefined {
+    return this.bones.get(name) ?? this.extraBones.get(name);
   }
 
   /** True when the required contract bones resolved (a full humanoid). */
@@ -170,7 +190,7 @@ export class PosableSkeleton {
 
   /** Set an absolute local quaternion for a bone. Primary pose-transfer path. */
   setBoneRotation(name: string, q: THREE.Quaternion): void {
-    const bone = this.bones.get(name);
+    const bone = this.poseBone(name);
     if (!bone) return;
     this.rotations[name] = [q.x, q.y, q.z, q.w];
     // Apply the authored rotation ON TOP OF the model's bind orientation rather
@@ -183,9 +203,28 @@ export class PosableSkeleton {
     this.applyDown(name);
   }
 
+  /**
+   * Convert ABSOLUTE local rotations into this rig's bind-relative form.
+   *
+   * The reference library stores each bone's full local rotation (an untouched
+   * bone holds its rest value, not identity), while setBoneRotation composes on
+   * top of the bind. Feeding absolute data straight in doubles every rest
+   * twist; this undoes the bind first: relative = bind^-1 * absolute.
+   */
+  fromAbsolute(pose: PoseData): PoseData {
+    const out: PoseData = {};
+    for (const [name, r] of Object.entries(pose)) {
+      const q = new THREE.Quaternion(r[0], r[1], r[2], r[3]);
+      const bind = this.restQuaternions.get(name);
+      const relative = bind ? bind.clone().invert().multiply(q) : q;
+      out[name] = [relative.x, relative.y, relative.z, relative.w];
+    }
+    return out;
+  }
+
   /** Propagate a bone's transform to all descendants, parent-first. */
   private applyDown(name: string): void {
-    const bone = this.bones.get(name);
+    const bone = this.poseBone(name);
     if (!bone) return;
     // updateMatrixWorld(true) recurses the whole subtree with force=true, which
     // is what is needed here: a finger's world matrix is composed through
@@ -220,7 +259,7 @@ export class PosableSkeleton {
 
   /** Reset one bone to its bind rotation. */
   resetBone(name: string): void {
-    const bone = this.bones.get(name);
+    const bone = this.poseBone(name);
     if (!bone) return;
     bone.quaternion.copy(this.restQuaternions.get(name) ?? new THREE.Quaternion());
     delete this.rotations[name];
@@ -238,11 +277,17 @@ export class PosableSkeleton {
    * switching poses never leaves stale rotations behind.
    * This is the pose-transfer entry point.
    */
-  applyPose(pose: PoseData, rootOffset?: [number, number, number]): void {
-    const bindRoot = this.rootOffset.copy(this.bones.get(HIP_BONE)?.position ?? new THREE.Vector3());
+  applyPose(
+    pose: PoseData,
+    rootOffset?: [number, number, number],
+    rootPosition?: [number, number, number],
+    rootScale?: [number, number, number],
+  ): void {
+    const hips = this.getRootBone();
+    const bindRoot = this.rootOffset.copy(hips?.position ?? new THREE.Vector3());
     this.resetPose();
     for (const [name, r] of Object.entries(pose)) {
-      if (!this.bones.has(name)) continue;
+      if (!this.poseBone(name)) continue;
       this.setBoneRotation(name, new THREE.Quaternion(r[0], r[1], r[2], r[3]));
     }
 
@@ -250,13 +295,16 @@ export class PosableSkeleton {
     // spins the figure without lowering it. Seated and kneeling poses pass an
     // explicit root offset, which is applied as a translation on the root bone
     // and folded back into the bind offset so repeated poses do not accumulate.
-    const hips = this.bones.get(HIP_BONE);
     if (hips) {
       const offset = rootOffset
         ? new THREE.Vector3(...rootOffset)
         : new THREE.Vector3(0, 0, 0);
-      hips.position.copy(bindRoot).add(offset);
-      this.applyDown(HIP_BONE);
+      // A saved scene records where the hips actually were; restore that
+      // exactly rather than offsetting from wherever they are now.
+      if (rootPosition) hips.position.fromArray(rootPosition);
+      else hips.position.copy(bindRoot).add(offset);
+      if (rootScale) hips.scale.fromArray(rootScale);
+      hips.updateMatrixWorld(true);
     }
   }
 

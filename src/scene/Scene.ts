@@ -36,6 +36,15 @@ export interface SceneModel {
   pose: PoseData;
   // Root drop in metres, for seated and kneeling poses.
   rootOffset?: [number, number, number];
+  // Absolute hip-bone position in the rig's own bone space. Places and lowers
+  // the figure exactly as saved; takes precedence over rootOffset.
+  rootPosition?: [number, number, number];
+  // Hip-bone scale: resizes or reproportions the whole figure.
+  rootScale?: [number, number, number];
+  // "absolute": pose rotations are full local rotations (reference library
+  // scenes) and must go through PosableSkeleton.fromAbsolute. Omitted: Poseify's
+  // own bind-relative rotations.
+  poseSpace?: "absolute";
   transform: ObjectTransform;
   state?: ObjectState;
 }
@@ -206,6 +215,15 @@ export function parseScene(text: string): SceneState | null {
           Array.isArray(m.rootOffset) && m.rootOffset.length === 3
             ? vec3(m.rootOffset, [0, 0, 0])
             : undefined,
+        rootPosition:
+          Array.isArray(m.rootPosition) && m.rootPosition.length === 3
+            ? vec3(m.rootPosition, [0, 0, 0])
+            : undefined,
+        rootScale:
+          Array.isArray(m.rootScale) && m.rootScale.length === 3
+            ? vec3(m.rootScale, [1, 1, 1])
+            : undefined,
+        poseSpace: m.poseSpace === "absolute" ? "absolute" : undefined,
         transform: objectTransform(m, [1, 1, 1]),
       };
       const state = objectState(m.state);
