@@ -12,7 +12,13 @@ tools/cache/cmu/
 
 # Local asset directories are not tracked. Keep source model files private.
 src/local-models/
-public/vendor/
+public/vendor/*
+!public/vendor/mocap/
+public/vendor/mocap/*
+!public/vendor/mocap/clips.json
+!public/vendor/mocap/clips/
+public/vendor/mocap/clips/*
+!public/vendor/mocap/clips/[0-9][0-9]_[0-9][0-9].json
 
 # Local dev-server log, written by `npm run dev`.
 dev.log

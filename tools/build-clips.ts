@@ -136,7 +136,7 @@ function buildClip(
     tags: [],
     frameRate: OUTPUT_FPS,
     frameCount: frames.length,
-    durationSeconds: frames.length / clip.frameRate,
+    durationSeconds: frames.length / OUTPUT_FPS,
     frames,
     drivenBones,
     ...(hasTranslation

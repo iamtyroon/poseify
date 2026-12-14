@@ -23,6 +23,8 @@ compatibility paths are for older imports only. They are not the source of
 figures added through `src/local-models/`. The current setup does not fetch
 reference library assets.
 
-The optional motion-capture tools use the [CMU Graphics Lab Motion Capture
-Database](https://mocap.cs.cmu.edu/). Check the database's terms separately from
-the source license.
+Poseify bundles 130 recorded motions from the [CMU Graphics Lab Motion Capture
+Database](https://mocap.cs.cmu.edu/), converted to Poseify's rig format. NSF grant
+EIA-0196217 funded the database. The recordings are separate from the MIT code
+license; the database permits use in products but prohibits direct resale,
+including in converted form.

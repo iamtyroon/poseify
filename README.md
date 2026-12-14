@@ -29,8 +29,9 @@ whose IDs no longer match the local filenames will be skipped.
 Use a clean checkout for release builds (including Android packaging).
 Production builds exclude private local figures: the build stops if it finds
 local FBX/GLB files or files from the retired compatibility setup. It does not
-delete either. Optional CMU motion capture has a separate setup:
-`npm run clips:build`.
+delete either. Poseify includes 130 recorded CMU motion-capture clips in the
+Animations picker for compatible figures. Poseify loads individual clips on
+demand. See [asset attribution](ATTRIBUTION.md#models-and-motion-capture).
 
 ## Local poses and scenes
 
