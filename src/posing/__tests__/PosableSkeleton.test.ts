@@ -204,6 +204,19 @@ describe("PosableSkeleton - pose transfer across models", () => {
 });
 
 describe("PosableSkeleton - IK", () => {
+  it("solves IK by contract name on a rig whose bones are named otherwise", () => {
+    // Real exports name bones "mixamorig:LeftHand"; callers say "LeftHand".
+    const { root } = buildFixture();
+    root.traverse((o) => {
+      if (o instanceof THREE.Bone) o.name = `mixamorig:${o.name}`;
+    });
+    const sk = new PosableSkeleton(root, testConfig("prefixed"));
+    sk.setIKEnabled(true);
+    const target = new THREE.Vector3(0.4, 1.5, 0.2);
+    expect(sk.solveIK("LeftHand", target)).toBe(true);
+    expect(sk.getWorldPosition("LeftHand", new THREE.Vector3())!.distanceTo(target)).toBeLessThan(0.12);
+  });
+
   it("solves the left hand chain toward a reachable target", () => {
     const sk = makeSkeleton();
     // Must sit inside the arm's ~0.45 m reach from LeftShoulder.

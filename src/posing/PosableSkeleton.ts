@@ -50,8 +50,9 @@ export class PosableSkeleton {
   // Target proxies live under the scene root so CCDIKSolver can read their
   // matrixWorld, exactly as the solver expects for `ik.target`.
   private readonly ikTargets = new Map<string, THREE.Bone>();
-  // Bone name -> index in the solver's skeleton.bones array.
-  private readonly solverBoneIndex = new Map<string, number>();
+  // Bone -> index in the solver's skeleton.bones array. Keyed by object, not
+  // name: some exports (the Mixamo X/Y Bot) carry two bones per name.
+  private readonly solverBoneIndex = new Map<THREE.Bone, number>();
 
   constructor(
     root: THREE.Object3D,
@@ -377,8 +378,8 @@ export class PosableSkeleton {
     // The solver addresses bones by index into SkinnedMesh.skeleton.bones, so
     // it can only operate on a skinned mesh. Non-skinned rigs (procedural
     // skeletons in tests, external FBX without skin) get FK only.
-    const mesh = findSkinnedMesh(this.root);
     const chains = this.resolveIKChains();
+    const mesh = findSkinnedMesh(this.root, chains.flat());
     if (!mesh || chains.length === 0) {
       this.ikEnabled = false;
       throw new Error(
@@ -387,10 +388,13 @@ export class PosableSkeleton {
     }
 
     const skeletonBones = mesh.skeleton.bones;
-    skeletonBones.forEach((b, i) => this.solverBoneIndex.set(b.name, i));
+    skeletonBones.forEach((b, i) => this.solverBoneIndex.set(b, i));
 
     for (const chain of chains) {
       const effector = chain[chain.length - 1];
+      // Keyed by contract name: solveIK is called with "LeftHand", while the
+      // bone itself is named whatever the rig calls it ("mixamorigLeftHand").
+      const effectorName = [...this.bones].find(([, b]) => b === effector)![0];
       // The solver reads its goal from bones[ik.target], so the goal must be a
       // real bone in skeleton.bones.
       const target = new THREE.Bone();
@@ -398,8 +402,8 @@ export class PosableSkeleton {
       this.root.add(target);
       const targetIndex = skeletonBones.length;
       skeletonBones.push(target);
-      this.solverBoneIndex.set(target.name, targetIndex);
-      this.ikTargets.set(effector.name, target);
+      this.solverBoneIndex.set(target, targetIndex);
+      this.ikTargets.set(effectorName, target);
 
       // links are the rotating joints, walked from the one nearest the
       // effector outwards. The effector itself is not a link, and the solver
@@ -407,16 +411,16 @@ export class PosableSkeleton {
       // reverse the parent->child chain.
       const links = [];
       for (let i = chain.length - 2; i >= 0; i--) {
-        const index = this.solverBoneIndex.get(chain[i].name);
+        const index = this.solverBoneIndex.get(chain[i]);
         if (index === undefined) continue;
         links.push({ index });
       }
 
       this.ikSolvers.set(
-        effector.name,
+        effectorName,
         new CCDIKSolver(mesh, [{
             target: targetIndex,
-            effector: this.solverBoneIndex.get(effector.name)!,
+            effector: this.solverBoneIndex.get(effector)!,
             links,
             iteration: 24,
             minAngle: 0,
@@ -526,12 +530,20 @@ export class PosableSkeleton {
 }
 
 // CCDIKSolver operates on a SkinnedMesh. Find the first one under a root.
-function findSkinnedMesh(root: THREE.Object3D): THREE.SkinnedMesh | null {
-  let found: THREE.SkinnedMesh | null = null;
+/** The skinned mesh driven by `bones`, else the first one. */
+function findSkinnedMesh(
+  root: THREE.Object3D,
+  bones: readonly THREE.Bone[] = [],
+): THREE.SkinnedMesh | null {
+  const meshes: THREE.SkinnedMesh[] = [];
   root.traverse((o) => {
-    if (!found && o instanceof THREE.SkinnedMesh) found = o;
+    if (o instanceof THREE.SkinnedMesh) meshes.push(o);
   });
-  return found;
+  return (
+    meshes.find((m) => bones.every((b) => m.skeleton.bones.includes(b))) ??
+    meshes[0] ??
+    null
+  );
 }
 
 
