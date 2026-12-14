@@ -16,9 +16,24 @@
 import * as THREE from "three";
 import type { PosableSkeleton } from "./PosableSkeleton";
 
-/** Radius floor/ceiling, in the same units as gizmoSizeFor. */
-const MIN_RADIUS = 0.003;
-const MAX_RADIUS = 0.035;
+/**
+ * Handle radius per unit of gizmoSize, as a fraction of the torso chain length.
+ * Torso length (Hips..Head summed bone by bone) is pose-invariant, so handles
+ * keep one size while the spine bends, and scale with the model. With the
+ * default tuning (body 3, hand 1, hips 6) this gives the posemy.art look:
+ * even body joints, tiny finger dots, a double-size root.
+ */
+const RADIUS_PER_SIZE = 0.011;
+const TORSO_CHAIN = ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head"];
+/** Torso length used when a rig has no humanoid spine (horse, props). */
+const FALLBACK_TORSO = 0.6;
+/** Joints that get the grey backplate: the ones dragged as IK limbs. */
+const BACKPLATE_BONE = /^(Hips|(Left|Right)(Arm|ForeArm|Leg|Foot))$/;
+/** Finger joints sit ~1.5cm apart, so their dots shrink below the wrist's. */
+const FINGER_BONE = /^(Left|Right)Hand\D+\d$/;
+const FINGER_SCALE = 0.6;
+/** Backplate width as a multiple of the handle radius. */
+const BACKPLATE_SCALE = 3.4;
 
 type HandleColor = "left" | "right" | "center" | "hips" | "highlight";
 
@@ -41,7 +56,8 @@ export interface JointHandlesOptions {
  */
 export class JointHandles {
   private readonly group = new THREE.Group();
-  private readonly geometry: THREE.CylinderGeometry;
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly backplate: THREE.SpriteMaterial;
   private readonly materials: Record<HandleColor, THREE.MeshBasicMaterial>;
   private skeleton: PosableSkeleton | null = null;
   private visible = false;
@@ -53,8 +69,16 @@ export class JointHandles {
   constructor(options: JointHandlesOptions = {}) {
     this.group.name = "JointHandles";
     this.group.visible = false;
-    this.geometry = new THREE.CylinderGeometry(0.78, 1, 0.9, 6, 1);
-    this.geometry.rotateX(Math.PI / 2);
+    // Faceted low-poly ball: reads as a joint from any angle, unlike a disc.
+    this.geometry = new THREE.DodecahedronGeometry(1, 0);
+    // Screen-facing translucent square behind IK joints, drawn under the ball.
+    this.backplate = new THREE.SpriteMaterial({
+      color: 0x6b6b6b,
+      transparent: true,
+      opacity: 0.45,
+      depthTest: false,
+      depthWrite: false,
+    });
     const material = (color: number) =>
       new THREE.MeshStandardMaterial({
         color,
@@ -62,16 +86,16 @@ export class JointHandles {
         metalness: 0.04,
         flatShading: true,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.95,
         // depthTest off so a handle behind the mesh is still visible and still
         // clickable. A handle you cannot see is a handle you cannot trust.
         depthTest: false,
       });
     this.materials = {
-      left: material(0x4268e8),
-      right: material(0xc95555),
-      center: material(0x4da85c),
-      hips: material(0xb4a83d),
+      left: material(0x3f45c4),
+      right: material(0xc04646),
+      center: material(0x3fa046),
+      hips: material(0xc8bd32),
       highlight: material(0xffc53d),
     };
     if (options.exclude?.length) {
@@ -123,6 +147,15 @@ export class JointHandles {
       // bone positions, so the mesh raycast is stubbed out entirely.
       mesh.raycast = () => undefined;
       mesh.renderOrder = 999;
+      if (BACKPLATE_BONE.test(name)) {
+        // Child of the handle so it follows and scales with it, and stays out
+        // of count/pickBone, which only look at the group's direct children.
+        const plate = new THREE.Sprite(this.backplate);
+        plate.scale.setScalar(BACKPLATE_SCALE);
+        plate.raycast = () => undefined;
+        plate.renderOrder = 998;
+        mesh.add(plate);
+      }
       this.group.add(mesh);
     }
     this.sync();
@@ -157,8 +190,8 @@ export class JointHandles {
   sync(): void {
     if (!this.skeleton) return;
     const worldPosition = new THREE.Vector3();
-    const childPosition = new THREE.Vector3();
     this.group.updateMatrixWorld(true);
+    const unit = this.torsoLength() * RADIUS_PER_SIZE;
     for (const child of this.group.children) {
       const mesh = child as THREE.Mesh;
       const name = mesh.userData.boneName as string | undefined;
@@ -167,28 +200,24 @@ export class JointHandles {
       if (!bone) continue;
       bone.getWorldPosition(worldPosition);
       mesh.position.copy(this.group.worldToLocal(worldPosition));
-      const childBones = bone.children.filter(
-        (candidate): candidate is THREE.Bone => candidate instanceof THREE.Bone,
-      );
-      let boneLength = 0;
-      if (childBones.length > 0) {
-        for (const childBone of childBones) {
-          childBone.getWorldPosition(childPosition);
-          boneLength += worldPosition.distanceTo(childPosition);
-        }
-        boneLength /= childBones.length;
-      } else if (bone.parent instanceof THREE.Bone) {
-        bone.parent.getWorldPosition(childPosition);
-        boneLength = worldPosition.distanceTo(childPosition);
-      }
-      // Scale each marker to its bone segment, retaining per-model tuning.
-      const radius = THREE.MathUtils.clamp(
-        boneLength * (this.skeleton.gizmoSize(name) / 3) * 0.18,
-        MIN_RADIUS,
-        MAX_RADIUS,
-      );
-      mesh.scale.setScalar(radius);
+      const finger = FINGER_BONE.test(name) ? FINGER_SCALE : 1;
+      mesh.scale.setScalar(unit * this.skeleton.gizmoSize(name) * finger);
     }
+  }
+
+  /** Summed Hips..Head segment lengths in world units; constant across poses. */
+  private torsoLength(): number {
+    if (!this.skeleton) return FALLBACK_TORSO;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    let total = 0;
+    for (let i = 1; i < TORSO_CHAIN.length; i++) {
+      const from = this.skeleton.getBone(TORSO_CHAIN[i - 1]);
+      const to = this.skeleton.getBone(TORSO_CHAIN[i]);
+      if (!from || !to) return FALLBACK_TORSO;
+      total += from.getWorldPosition(a).distanceTo(to.getWorldPosition(b));
+    }
+    return total > 0 ? total : FALLBACK_TORSO;
   }
 
   /**
@@ -236,6 +265,7 @@ export class JointHandles {
   dispose(): void {
     this.clear();
     this.geometry.dispose();
+    this.backplate.dispose();
     for (const material of Object.values(this.materials)) material.dispose();
     this.skeleton = null;
   }
