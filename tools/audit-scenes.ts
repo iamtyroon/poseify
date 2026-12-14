@@ -30,6 +30,8 @@ const OUT = join(ROOT, "tools", "out", "scene-audit.json");
 
 // Thresholds, in metres.
 const BELOW_FLOOR = 0.15; // lowest joint further under y = 0 than this
+// Mermaid tails hang below the rock they sit on in the library's own scenes.
+const MAY_HANG_BELOW = /mermaid/i;
 const FLOAT_GAP = 0.6; // hand-sized prop this far from every figure
 const HAND_SIZED = 1.5;
 const IK_HELPER = /IKTarget|Pole/i; // props larger than this may legitimately stand apart
@@ -146,7 +148,7 @@ function audit(summary: VendorSceneSummary): Finding {
     }
     const box = figureBounds(root);
     figures.push(box);
-    if (box.min.y < -BELOW_FLOOR) issues.push(`figure ${spec.id} sinks ${(-box.min.y).toFixed(2)} m below the floor`);
+    if (box.min.y < -BELOW_FLOOR && !MAY_HANG_BELOW.test(spec.id)) issues.push(`figure ${spec.id} sinks ${(-box.min.y).toFixed(2)} m below the floor`);
   }
   if (scene.models.length > 0 && figures.length === 0) broken = true;
   if (scene.models.length === 0 && scene.props.length === 0) {
