@@ -1,6 +1,7 @@
 // Test fixtures for the posing suite.
 //
 // The procedural humanoid builder that used to serve this role was removed
+// when the app moved to exclusively imported models. These fixtures build the
 // rig contract directly as a THREE.Bone tree, which keeps the posing tests
 // independent of any shipped asset and of the network.
 

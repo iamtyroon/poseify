@@ -3,3 +3,6 @@
 *.gltf text
 *.obj text
 *.png binary
+
+# Preserve the original authored reference files byte-for-byte.
+*.pma -text -diff

@@ -1,6 +1,6 @@
 // Joint groups: user-defined subsets of the contract bones.
 //
-// reference library lets an artist define a group so a chain can be posed as a unit.
+// the reference library lets an artist define a group so a chain can be posed as a unit.
 // The real workflow is "rotate the whole arm" or "reset both hands", which is
 // otherwise N separate clicks or a pose re-pick.
 //

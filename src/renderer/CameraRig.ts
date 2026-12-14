@@ -1,6 +1,6 @@
 // Camera control: lock, reset, named presets and viewport capture.
 //
-// reference library has a Take Screenshot / Reset / Lock / Unlock / FOV camera panel.
+// the reference library has a Take Screenshot / Reset / Lock / Unlock / FOV camera panel.
 // Poseify persists a camera only inside a saved scene, so an artist cannot park
 // a framing and come back to it while posing something else.
 //

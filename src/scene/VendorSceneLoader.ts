@@ -269,28 +269,13 @@ export function convertVendorScene(
       const model: SceneModel = {
         id: poseifyId,
         pose: vendorBonesToPose(obj.bones),
-        position: vec3(obj.position, [0, 0, 0]).map(
-          (n) => n * CM_TO_M,
-        ) as [number, number, number],
-        rotation: eulerToQuat(obj.rotation),
-        scale: 1,
+        transform: {
+          position: vec3(obj.position, [0, 0, 0]).map((n) => n * CM_TO_M) as [number, number, number],
+          rotation: eulerToQuat(obj.rotation),
+          scale: vec3(obj.scale, [1, 1, 1]),
+        },
+        state: obj.isHidden ? { hidden: true } : undefined,
       };
-      // The vendor stores a per-object scale. Poseify's SceneModel carries a
-      // uniform one, so a non-uniform figure scale is reported rather than
-      // silently mangled into something that distorts the mesh.
-      const s = obj.scale;
-      if (s) {
-        const [sx, sy, sz] = [num(s.x, 1), num(s.y, 1), num(s.z, 1)];
-        const spread = Math.max(sx, sy, sz) - Math.min(sx, sy, sz);
-        if (spread > 1e-3) {
-          skipped.push(
-            `model "${obj.name ?? poseifyId}" has non-uniform scale ` +
-              `(${sx.toFixed(3)}, ${sy.toFixed(3)}, ${sz.toFixed(3)}), ` +
-              `applied as uniform`,
-          );
-        }
-        model.scale = sx;
-      }
       scene.models.push(model);
       continue;
     }
@@ -310,17 +295,15 @@ export function convertVendorScene(
         skipped.push(`prop id ${id} (${obj.name ?? "?"}) is not in the catalogue`);
         continue;
       }
-      const scale = obj.scale;
       const prop: SceneProp = {
         id: propId,
         name: obj.name,
-        position: vec3(obj.position, [0, 0, 0]).map(
-          (n) => n * CM_TO_M,
-        ) as [number, number, number],
-        rotation: eulerToQuat(obj.rotation),
-        scale: scale
-          ? [num(scale.x, 1), num(scale.y, 1), num(scale.z, 1)]
-          : [1, 1, 1],
+        transform: {
+          position: vec3(obj.position, [0, 0, 0]).map((n) => n * CM_TO_M) as [number, number, number],
+          rotation: eulerToQuat(obj.rotation),
+          scale: vec3(obj.scale, [1, 1, 1]),
+        },
+        state: obj.isHidden ? { hidden: true } : undefined,
       };
       scene.props.push(prop);
       continue;

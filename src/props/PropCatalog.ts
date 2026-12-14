@@ -268,6 +268,11 @@ export const PROP_CATALOG: readonly PropConfig[] = [
   { id: "plane", name: "Plane", family: "primitives", tags: ["plane", "primitive", "flat"], size: [1, 0.02, 1], procedural: "plane" },
 ];
 
+import { VENDOR_PROP_BASE, VENDOR_PROP_CATALOG } from "./VendorPropCatalog";
+const sourcedProps = new Map<string, PropConfig>(VENDOR_PROP_CATALOG.map((entry) => [entry.id, {
+  id: entry.id, name: entry.name.trim(), family: entry.family, tags: entry.tags,
+  size: [1, 1, 1], path: `${VENDOR_PROP_BASE}/${encodeURIComponent(entry.file)}`,
+}]));
 export function findProp(id: string): PropConfig | undefined {
-  return PROP_CATALOG.find((p) => p.id === id);
+  return sourcedProps.get(id) ?? PROP_CATALOG.find((p) => p.id === id);
 }

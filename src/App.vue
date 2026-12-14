@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { vendorBonesToPoseData } from "./pose/VendorPoseLibrary";
+import { searchVendorScenes } from "./scene/VendorSceneLoader";
+import { HAND_BONES } from "./rig/RigContract";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { usePosing } from "./composables/usePosing";
 import type { CatalogEntry } from "./models/ModelCatalog";
@@ -78,6 +81,8 @@ const {
   handPoseSearch,
   visibleHandPoses,
   vendorSceneIndex,
+  loadVendorPoseLibrary,
+  loadVendorSceneLibrary,
   vendorPoseIndex,
   vendorPoseError,
   vendorPoseTags,
@@ -85,14 +90,10 @@ const {
   applyVendorPose,
   vendorThumb,
   vendorPropSearch,
-  vendorPropFamily,
-  vendorPropFamilies,
   visibleVendorProps,
   vendorPropThumb,
   addVendorProp,
   vendorSceneError,
-  vendorSceneTags,
-  visibleVendorScenes,
   applyVendorScene,
   applyHandPose,
   copyHandPose,
@@ -210,7 +211,6 @@ function toggleDraftBone(bone: string) {
 
 onMounted(() => {
   init();
-  loadThumbnails();
   void loadClips();
   refreshSavedScenes();
 });
@@ -228,6 +228,7 @@ async function addModel(config: CatalogEntry): Promise<void> {
   try {
     const posed = await attachModel(config);
     setActive(posed.config.id);
+    selectObject(posed.instanceId);
     frameScene();
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err);
@@ -290,7 +291,7 @@ const propGroups = computed(() => {
 
 // ---------------------------------------------------------------- overlays
 //
-// reference library keeps no permanent panels: every tool opens a large surface over
+// the reference library keeps no permanent panels: every tool opens a large surface over
 // the canvas. One overlay at a time matches that, and stops the previous
 // layout's real failure mode, where twelve stacked sections in a 216px column
 // meant Props and Animation were off-screen behind a scroll.
@@ -331,6 +332,11 @@ function openOverlay(name: OverlayName): void {
   showLightPanel.value = false;
   // Clicking the active rail button closes it, so the rail toggles.
   activeOverlay.value = activeOverlay.value === name ? null : name;
+  if (activeOverlay.value !== name) return;
+  if (name === "models" && !Object.keys(thumbnails.value).length) void loadThumbnails();
+  if (name === "poses" && !vendorPoseIndex.value.length) void loadVendorPoseLibrary();
+  if (name === "scenes" && !vendorSceneIndex.value.length) void loadVendorSceneLibrary();
+  if (name === "hands" && !bundledHands.value.length) void loadBundledHands();
 }
 
 function closeOverlay(): void {
@@ -354,7 +360,7 @@ const objectColor = ref("#cccccc");
 
 watch(objectColor, (value) => setSelectedObjectColor(value));
 
-// Pose pagination. reference library exposes rows-per-page and paging because its
+// Pose pagination. the reference library exposes rows-per-page and paging because its
 // library is thousands of poses; ours grows past a thousand in the v2 run, so
 // the same control is needed to keep the picker usable.
 const posePageSize = ref(30);
@@ -409,12 +415,6 @@ function onSceneFile(event: Event): void {
 }
 
 const premadeScenes = allPremadeScenes;
-
-// Reference library tab. The three vendor sources are listed in one panel with
-// a tab each, rather than as three separate sections: they are all "the big
-// library", and an artist browsing poses does not want to hunt for them.
-const libraryTab = ref<"poses" | "props" | "scenes">("poses");
-const librarySearch = ref("");
 
 // Model tools appear only while a model is selected in the viewport.
 const hasSelectedModel = computed(() =>
@@ -479,18 +479,45 @@ watch([activeOverlay, pagedAnimations], async () => {
   }
 });
 
-const filteredVendorPoses = computed(() => {
-  const needle = librarySearch.value.trim().toLowerCase();
-  if (!needle) return visibleVendorPoses.value;
-  // The vendor search already honours poseSearch; this narrows further on the
-  // library box without having to re-fetch anything.
-  return visibleVendorPoses.value.filter(
-    (row) =>
-      row.name.toLowerCase().includes(needle) ||
-      row.category.toLowerCase().includes(needle) ||
-      row.description.toLowerCase().includes(needle),
-  );
-});
+const poseFilterTags = computed(() => [...new Set([...allPoseTags.value, ...vendorPoseTags.value.slice(0, 12).map((row) => row.tag)])]);
+const sourcedPageSize = 24;
+const bodyPage = ref(0);
+const scenePackPage = ref(0);
+const propPackPage = ref(0);
+const scenePackSearch = ref("");
+const matchingScenes = computed(() => searchVendorScenes(vendorSceneIndex.value, scenePackSearch.value));
+watch([poseSearch, poseTagFilter], () => { bodyPage.value = 0; });
+watch(scenePackSearch, () => { scenePackPage.value = 0; });
+watch(vendorPropSearch, () => { propPackPage.value = 0; });
+function packPage<T>(rows: readonly T[], page: number): readonly T[] {
+  return rows.slice(page * sourcedPageSize, (page + 1) * sourcedPageSize);
+}
+interface BundledHand { id: string; name: string; file: string; sides: ("Left" | "Right")[]; thumb: string | null }
+const refBase = "/reference/library";
+const bundledHands = ref<BundledHand[]>([]);
+const bundledHandError = ref("");
+const matchingHands = computed(() => bundledHands.value.filter((entry) => entry.sides.includes(handSide.value) &&
+  entry.name.toLowerCase().includes(handPoseSearch.value.trim().toLowerCase())));
+async function loadBundledHands() {
+  try {
+    const res = await fetch(refBase + "/hand_poses/index.json");
+    if (!res.ok) throw new Error("Could not load the hand pose library.");
+    bundledHands.value = (await res.json()).hands;
+    bundledHandError.value = "";
+  } catch { bundledHandError.value = "Could not load the hand pose library."; }
+}
+async function applyBundledHand(entry: BundledHand) {
+  const side = handSide.value;
+  try {
+    const res = await fetch(refBase + "/hand_poses/" + encodeURIComponent(entry.file));
+    if (!res.ok) throw new Error("Could not load " + entry.name);
+    const pose = vendorBonesToPoseData(await res.json());
+    const bones = Object.fromEntries(Object.entries(pose).filter(([bone]) => HAND_BONES.includes(bone) && bone.startsWith(side)));
+    if (!Object.keys(bones).length) throw new Error("No finger rotations for that hand.");
+    applyHandPose({ id: "source:" + entry.id, name: entry.name, side, tags: [], bones });
+    bundledHandError.value = "";
+  } catch (err) { bundledHandError.value = err instanceof Error ? err.message : String(err); }
+}
 const shortcutHelp = SHORTCUT_HELP;
 
 // Render thumbnails lazily: only the poses currently visible in the picker,
@@ -760,7 +787,14 @@ watch(
           </div>
           <p v-if="handPoseStatus" class="hint">{{ handPoseStatus }}</p>
           <p v-if="handPoseError" class="hint warn">{{ handPoseError }}</p>
-          <p v-if="!visibleHandPoses.length" class="hint">No matching sourced hand poses.</p>
+          <p v-if="bundledHandError" class="hint warn">{{ bundledHandError }}</p>
+          <p v-else-if="!matchingHands.length && !visibleHandPoses.length" class="hint">No matching sourced hand poses.</p>
+          <div class="pose-grid hand-pose-grid">
+            <button v-for="entry in matchingHands" :key="entry.id" type="button" class="pose-tile hand-pose-tile" @click="applyBundledHand(entry)">
+              <img v-if="entry.thumb" loading="lazy" :src="refBase + '/hand_poses_imgs/' + encodeURIComponent(entry.thumb)" :alt="entry.name" />
+              <span class="pose-name">{{ entry.name }}</span>
+            </button>
+          </div>
           <div class="pose-grid hand-pose-grid">
             <button
               v-for="pose in visibleHandPoses"
@@ -814,7 +848,7 @@ watch(
         <!-- Models -->
         <div v-if="activeOverlay === 'models'" class="overlay-pane">
           <p v-if="!catalog.length" class="hint">
-            No local models yet. See the README for adding your own rigged FBX or GLB files.
+            No models available. See the README to add your own rigged FBX or GLB files.
           </p>
           <div v-for="[family, items] in groups" :key="family" class="group">
             <h3>{{ family }}</h3>
@@ -878,7 +912,7 @@ watch(
 
           <div class="tags">
             <button
-              v-for="tag in allPoseTags"
+              v-for="tag in poseFilterTags"
               :key="tag"
               type="button"
               class="tag"
@@ -892,7 +926,20 @@ watch(
           <p v-if="poseError" class="hint warn">{{ poseError }}</p>
           <p v-else-if="clipboardStatus" class="hint">{{ clipboardStatus }}</p>
 
-          <p v-if="!visiblePoses.length" class="hint">No matching sourced poses.</p>
+          <p v-if="vendorPoseError" class="hint warn">{{ vendorPoseError }}</p>
+          <p v-else-if="!visiblePoses.length && !visibleVendorPoses.length" class="hint">No matching sourced poses.</p>
+          <div class="pose-grid vendor-grid">
+            <button v-for="pose in packPage(visibleVendorPoses, bodyPage)" :key="pose.id" type="button" class="pose-tile"
+              :class="{ on: appliedPoseId === pose.id }" :title="pose.description" @click="applyVendorPose(pose)">
+              <img v-if="vendorThumb(pose)" loading="lazy" :src="vendorThumb(pose) ?? undefined" :alt="pose.name" />
+              <span class="pose-name">{{ pose.name }}</span>
+            </button>
+          </div>
+          <div class="pager" v-if="visibleVendorPoses.length">
+            <button type="button" class="chip" :disabled="bodyPage === 0" @click="bodyPage--">Previous</button>
+            <span class="hint">{{ visibleVendorPoses.length }} sourced poses · Page {{ bodyPage + 1 }} of {{ Math.ceil(visibleVendorPoses.length / sourcedPageSize) }}</span>
+            <button type="button" class="chip" :disabled="(bodyPage + 1) * sourcedPageSize >= visibleVendorPoses.length" @click="bodyPage++">Next</button>
+          </div>
           <div class="pose-grid">
             <button
               v-for="pose in pagedPoses"
@@ -913,7 +960,7 @@ watch(
             </button>
           </div>
 
-          <div class="pager">
+          <div class="pager" v-if="visiblePoses.length">
             <button
               type="button"
               class="chip"
@@ -942,6 +989,19 @@ watch(
         <div v-else-if="activeOverlay === 'props'" class="overlay-pane">
           <p v-if="propError" class="hint warn">{{ propError }}</p>
 
+          <h3 class="sub">Sourced props</h3>
+          <label class="field"><span>Find props</span><input v-model="vendorPropSearch" type="search" /></label>
+          <div class="pose-grid vendor-grid">
+            <button v-for="prop in packPage(visibleVendorProps, propPackPage)" :key="prop.id" type="button" class="pose-tile prop-tile" @click="addVendorProp(prop)">
+              <img v-if="vendorPropThumb(prop)" loading="lazy" :src="vendorPropThumb(prop) ?? undefined" :alt="prop.name" />
+              <span class="pose-name">{{ prop.name }}</span>
+            </button>
+          </div>
+          <div class="pager" v-if="visibleVendorProps.length">
+            <button type="button" class="chip" :disabled="propPackPage === 0" @click="propPackPage--">Previous</button>
+            <span class="hint">{{ visibleVendorProps.length }} sourced props · Page {{ propPackPage + 1 }} of {{ Math.ceil(visibleVendorProps.length / sourcedPageSize) }}</span>
+            <button type="button" class="chip" :disabled="(propPackPage + 1) * sourcedPageSize >= visibleVendorProps.length" @click="propPackPage++">Next</button>
+          </div>
           <div v-for="[family, items] in propGroups" :key="family" class="group">
             <h3>{{ family }}</h3>
             <div class="chip-grid">
@@ -1087,7 +1147,18 @@ watch(
           </template>
 
           <h3 class="sub">Sourced scenes</h3>
-          <p v-if="!premadeScenes.length" class="hint">No sourced scenes installed.</p>
+          <label class="field"><span>Find scenes</span><input v-model="scenePackSearch" type="search" placeholder="Search scene names and categories" /></label>
+          <p v-if="vendorSceneError" class="hint warn">{{ vendorSceneError }}</p>
+          <p v-else-if="!matchingScenes.length && !premadeScenes.length" class="hint">No matching sourced scenes.</p>
+          <div class="scene-list">
+            <button v-for="scene in packPage(matchingScenes, scenePackPage)" :key="scene.id" type="button" class="scene-row"
+              :title="scene.description" @click="applyVendorScene(scene)">{{ scene.name }}</button>
+          </div>
+          <div class="pager" v-if="matchingScenes.length">
+            <button type="button" class="chip" :disabled="scenePackPage === 0" @click="scenePackPage--">Previous</button>
+            <span class="hint">{{ matchingScenes.length }} sourced scenes · Page {{ scenePackPage + 1 }} of {{ Math.ceil(matchingScenes.length / sourcedPageSize) }}</span>
+            <button type="button" class="chip" :disabled="(scenePackPage + 1) * sourcedPageSize >= matchingScenes.length" @click="scenePackPage++">Next</button>
+          </div>
           <div class="scene-list">
             <button
               v-for="s in premadeScenes"
@@ -1102,7 +1173,7 @@ watch(
           </div>
         </div>
 
-        <!-- Export. reference library offers one button per pass rather than a single
+        <!-- Export. the reference library offers one button per pass rather than a single
              "export all", because an artist usually wants the regular image
              and only occasionally the depth or normal map. -->
         <div v-else-if="activeOverlay === 'export'" class="overlay-pane">

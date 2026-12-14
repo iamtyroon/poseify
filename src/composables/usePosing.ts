@@ -161,7 +161,7 @@ export interface PlacedProp {
   /**
    * Joint this prop is pinned to, or null when it stands on its own.
    *
-   * reference library names the same idea `propAttachInfo`. Kept on the live prop as
+   * the reference library names the same idea `propAttachInfo`. Kept on the live prop as
    * well as in the saved scene so the object panel can label the button
    * Attach or Detach without re-deriving it from the parent chain.
    */
@@ -764,21 +764,17 @@ export function usePosing() {
 
   const thumbnails = ref<Record<string, string>>({});
 
+  let thumbnailsLoading = false;
   async function loadThumbnails(): Promise<void> {
-    // Thumbnails are real FBX renders, so they resolve asynchronously. Build
-    // the map once every tile has settled; a model that cannot be rendered
-    // (no WebGL, missing file) simply gets no entry and shows its placeholder.
-    const entries = await Promise.all(
-      MODEL_CATALOG.map(async (config) => {
+    if (thumbnailsLoading) return;
+    thumbnailsLoading = true;
+    try {
+      for (const config of MODEL_CATALOG) {
+        if (thumbnails.value[config.id]) continue;
         const url = await modelThumbnail(config);
-        return [config.id, url] as const;
-      }),
-    );
-    const next: Record<string, string> = {};
-    for (const [id, url] of entries) {
-      if (url) next[id] = url;
-    }
-    thumbnails.value = next;
+        if (url) thumbnails.value = { ...thumbnails.value, [config.id]: url };
+      }
+    } finally { thumbnailsLoading = false; }
   }
 
   // Frame the camera on everything currently in the scene so newly added
@@ -998,7 +994,7 @@ export function usePosing() {
     vp.scene.add(oc.helper);
     objectController.value = oc;
 
-    // Visible joint handles. reference library draws a sphere on every joint and
+    // Visible joint handles. the reference library draws a sphere on every joint and
     // blinks them while Attach to Joint is live; these are the click targets
     // that make the mode usable at all, and they stay available as a plain
     // toggle so an artist can see what they are aiming at while posing.
@@ -1283,6 +1279,7 @@ export function usePosing() {
     }
   }
 
+  /** Thumbnail URL for a vendor pose, or null when the imported missed it. */
   function vendorThumb(summary: VendorPoseSummary): string | null {
     return vendorPoseThumb(summary);
   }
@@ -1546,6 +1543,7 @@ export function usePosing() {
     });
   });
 
+  /** Thumbnail for a vendor prop, or null when the imported missed it. */
   function vendorPropThumb(entry: VendorPropEntry): string | null {
     if (!entry.hasThumb) return null;
     return `${VENDOR_PROP_THUMB_BASE}/${entry.slug}.png`;
@@ -1649,7 +1647,7 @@ export function usePosing() {
   /**
    * Enter attach mode for a prop, or detach it if it is already pinned.
    *
-   * One button for both, matching reference library: the label is derived from
+   * One button for both, matching the reference library: the label is derived from
    * whether the prop currently has an attach record, so the artist never has
    * to remember which of the two a prop is in.
    */
@@ -2072,7 +2070,20 @@ export function usePosing() {
         missing.push(spec.id ?? spec.name ?? "prop");
         continue;
       }
-      const root = buildProp(config.procedural!);
+      let root: THREE.Object3D;
+      try {
+        if (config.procedural) root = buildProp(config.procedural);
+        else if (config.path) {
+          const { loadModelFromURL } = await import("../models/ModelLoader");
+          root = (await loadModelFromURL(config.path, { renderer: vp.renderer })).root;
+        } else {
+          missing.push(config.name);
+          continue;
+        }
+      } catch {
+        missing.push(config.name);
+        continue;
+      }
       root.position.fromArray(spec.transform.position);
       root.quaternion.fromArray(spec.transform.rotation);
       root.scale.fromArray(spec.transform.scale);

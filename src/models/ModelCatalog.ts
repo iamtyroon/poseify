@@ -1,4 +1,5 @@
-// Models are discovered from the developer’s local files, not a vendor catalogue.
+// Original sourced figures, plus optional local files.
+import { VENDOR_CATALOG } from "./VendorCatalog";
 
 import { DEFAULT_LOAD_CONFIG, type ModelLoadConfig } from "./ModelLoadConfig";
 import { loadModelFromURL } from "./ModelLoader";
@@ -23,7 +24,10 @@ export function catalogueFromLocalFiles(files: Record<string, string>): CatalogE
   });
 }
 
-export const MODEL_CATALOG: readonly CatalogEntry[] = catalogueFromLocalFiles(localAssets);
+export const MODEL_CATALOG: readonly CatalogEntry[] = [
+  ...VENDOR_CATALOG,
+  ...catalogueFromLocalFiles(localAssets),
+];
 
 export function findModel(id: string): CatalogEntry | undefined {
   return MODEL_CATALOG.find((model) => model.id === id);
