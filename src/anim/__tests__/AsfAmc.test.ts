@@ -7,6 +7,7 @@ import {
   normaliseBoneName,
   parseAmc,
   parseAsf,
+  worldRotations,
 } from "../AsfAmc";
 
 // A real CMU subject is used when it is cached, so the parser is tested
@@ -112,6 +113,18 @@ describe("parseAmc", () => {
       20 * 0.45,
       30 * 0.45,
     ]);
+    expect(clip.frames[0].rootRotation).toEqual([1, 2, 3]);
+    // The whole-body rotation is not written into the first bone.
+    expect(clip.frames[0].rotations.slice(0, 3)).toEqual([0, 0, 0]);
+  });
+
+  it("places values by each bone's dof list", () => {
+    const asf = MINIMAL_ASF.replace("axis 0 0 0  XYZ\n  end\n  begin\n    id 2", "axis 0 0 0  XYZ\n    dof ry rz\n  end\n  begin\n    id 2")
+      .replace("    length 3.0", "    length 3.0\n    dof rx");
+    const sk2 = parseAsf(asf);
+    const clip = parseAmc(["1", "Hips 7 8", "Spine 30"].join("\n"), sk2);
+    // Hips writes ry rz; Spine (a knee-like single channel) writes rx.
+    expect(clip.frames[0].rotations).toEqual([0, 7, 8, 30, 0, 0]);
   });
 
   it("leaves bones absent from a frame at zero", () => {
@@ -129,14 +142,16 @@ describe("bone name normalisation", () => {
   });
 
   it("maps CMU names onto the rig contract", () => {
-    expect(mapCmuBoneToContract("lhipjoint")).toBe("LeftUpLeg");
-    expect(mapCmuBoneToContract("rfemur")).toBe("RightLeg");
+    expect(mapCmuBoneToContract("lfemur")).toBe("LeftUpLeg");
+    expect(mapCmuBoneToContract("rtibia")).toBe("RightLeg");
+    expect(mapCmuBoneToContract("lradius")).toBe("LeftForeArm");
     expect(mapCmuBoneToContract("lowerback")).toBe("Spine");
     expect(mapCmuBoneToContract("lclavicle")).toBe("LeftShoulder");
   });
 
   it("returns null rather than guessing for unknown bones", () => {
     expect(mapCmuBoneToContract("lfingers")).toBeNull();
+    expect(mapCmuBoneToContract("lhipjoint")).toBeNull();
     expect(mapCmuBoneToContract("somethingelse")).toBeNull();
   });
 
@@ -145,6 +160,7 @@ describe("bone name normalisation", () => {
     const sk = parseAsf(readFileSync(REAL_ASF, "utf8"));
     const unmapped = sk.boneOrder.filter((b) => mapCmuBoneToContract(b) === null);
     // Fingers and thumbs have no contract equivalent at this granularity.
+    // Connector bones fold into their child through world-space FK.
     expect(unmapped.sort()).toEqual([
       "lfingers",
       "lthumb",
@@ -152,6 +168,9 @@ describe("bone name normalisation", () => {
       "rthumb",
       "rwrist",
       "lwrist",
+      "lhipjoint",
+      "rhipjoint",
+      "upperneck",
     ].sort());
   });
 });
@@ -187,5 +206,15 @@ describe.runIf(hasRealData)("real CMU data", () => {
     const t = clip.frames.find((f) => f.translation);
     if (!t) return;
     expect(Math.abs(t.translation![1])).toBeLessThan(1000);
+  });
+
+  it("bends the elbow and knee by the AMC's single-channel angles", () => {
+    const sk = parseAsf(readFileSync(REAL_ASF, "utf8"));
+    const frame = parseAmc(readFileSync(REAL_AMC, "utf8"), sk).frames[0];
+    const w = worldRotations(sk, frame);
+    // 05_01 frame 1: lradius 51.9591, ltibia 30.0825 (one rx channel each).
+    const deg = (a: string, b: string) => (w.get(a)!.angleTo(w.get(b)!) * 180) / Math.PI;
+    expect(deg("lhumerus", "lradius")).toBeCloseTo(51.9591, 2);
+    expect(deg("lfemur", "ltibia")).toBeCloseTo(30.0825, 2);
   });
 });

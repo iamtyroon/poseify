@@ -1,0 +1,133 @@
+# CMU Graphics Lab Motion Capture Database trial descriptions.
+# Source: CMU mocap index (B. Hahne, v1.00, 2008), mirrored at
+# https://github.com/una-dinosauria/cmu-mocap/blob/master/cmu-mocap-index-text.txt
+05_01	walk
+05_02	dance - expressive arms, pirouette
+05_03	dance - sideways arabesque, turn step, folding arms
+05_04	dance - sideways arabesque, folding arms, bending back
+05_05	dance - quasi-cou-de-pied, raised leg above hip-height, jete en tourant
+05_06	dance - cartwheel-like start, pirouettes, jete
+05_07	dance - small jetes, attitude/arabesque, shifted-axis pirouette, turn
+05_08	dance - rond de jambe in the air, jete, turn
+05_09	dance - glissade devant, glissade derriere, attitude/arabesque
+05_10	dance - glissade devant, glissade derriere, attitude/arabesque
+05_11	dance - sideways steps, pirouette
+05_12	dance - arms held high, pointe tendue a terre, upper body rotation
+05_13	dance - small jetes, pirouette
+05_14	dance - retire derriere, attitude/arabesque
+05_15	dance - retire derriere, attitude/arabesque
+05_16	dance - coupe dessous, jete en tourant
+05_17	dance - coupe dessous, grand jete en tourant
+05_18	dance - attitude/arabesque, jete en tourant, bending back
+05_19	dance - attitude/arabesque, jete en tourant, bending back
+05_20	dance - attitude/arabesque, jete en tourant, bending back
+06_01	walk
+06_02	basketball - forward dribble
+06_03	basketball - forward dribble
+06_04	basketball - forward dribble
+06_05	basketball - forward dribble
+06_06	basketball - backward dribble
+06_07	basketball - backward dribble
+06_08	basketball - sideways dribble
+06_09	basketball - sideways dribble
+06_10	basketball - forward dribble, 90-degree left turns
+06_11	basketball - forward dribble, 90-degree right turns
+06_12	basketball - forward dribble, 90-degree right turns, crossover dribble
+06_13	basketball - low, fast free style dribble, dribble through legs
+06_14	basketball - crossover dribble, shoot
+06_15	basketball - dribble, shoot
+07_01	walk
+07_02	walk
+07_03	walk
+07_04	slow walk
+07_05	slow walk
+07_06	walk
+07_07	walk
+07_08	walk
+07_09	walk
+07_10	walk
+07_11	walk
+07_12	brisk walk
+08_01	walk
+08_02	walk
+08_03	walk
+08_04	slow walk
+08_05	walk/stride
+08_06	walk
+08_07	walk, exaggerated stride
+08_08	walk
+08_09	walk
+08_10	walk
+08_11	slow walk/stride
+11_01	soccer - kick ball
+12_01	walk
+12_02	walk
+12_03	walk
+12_04	tai chi
+13_01	sit on high stool, stand up
+13_02	sit on high stool, stand up
+13_03	sit on high stool, stand up
+13_04	sit on stepstool, chin in hand
+13_05	sit on stepstool, hands against chin, fidget, stand up
+13_06	sit on stepstool, hands against chin, elbow out, stand up
+13_07	unscrew bottlecap, drink soda
+13_08	unscrew bottlecap, drink soda, screw on bottlecap
+13_09	drink soda
+13_10	jump up to grab, reach for, tiptoe
+13_11	forward jump
+13_12	jump up to grab, reach for, tiptoe
+13_13	forward jump
+13_14	laugh
+13_15	laugh
+13_16	laugh
+13_17	boxing
+13_18	boxing
+13_19	forward jump
+13_20	wash windows
+13_21	wash windows
+13_22	wash windows
+13_23	sweep floor
+13_24	sweep floor
+13_25	sweep floor
+13_26	direct traffic, wave
+13_27	direct traffic, wave, point
+13_28	direct traffic, wave, point
+13_29	jumping jacks, side twists, bend over, squats
+13_30	jumping jacks, side twists, squats, jog
+13_31	jumping jacks, side twists, bend over, jog
+13_32	forward jump
+13_33	climb ladder
+13_34	climb ladder
+13_35	climb 3 steps
+13_36	climb 3 steps
+13_37	climb 3 steps
+13_38	climb 3 steps
+13_39	jump
+13_40	jump
+13_41	jump
+13_42	jump
+14_01	boxing
+14_02	boxing
+14_03	boxing
+14_04	drink soda, screw on bottlecap
+14_05	unscrew bottlecap, drink soda
+14_06	jumping jacks, jog, squats, side twists, stretches
+14_07	jump up to grab, reach for, tiptoe
+14_08	jump up to grab, reach for, tiptoe
+14_09	jump up to grab, reach for, tiptoe
+14_10	wash windows
+14_11	wash windows
+14_12	wash windows
+14_13	mop floor
+14_14	jumping jacks, jog, squats, side twists, stretches
+14_15	mop floor
+14_16	sweep floor
+14_17	laugh
+14_18	laugh
+14_19	laugh
+14_20	jumping jacks, side twists, reach up, bend over
+14_21	climb 3 steps
+14_22	climb 3 steps
+14_23	climb 3 steps
+14_24	direct traffic, wave, point
+14_25	direct traffic, wave, point

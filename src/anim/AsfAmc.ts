@@ -11,6 +11,8 @@
 // Everything here runs at build time; the browser only sees converted
 // quaternion clips.
 
+import { Euler, Quaternion } from "three";
+
 export interface AsfBone {
   name: string;
   /** Parent bone name, or null for a root bone. */
@@ -23,6 +25,8 @@ export interface AsfBone {
   axisAngle: [number, number, number];
   /** Axis order label, always XYZ in practice. */
   axisOrder: string;
+  /** Rotation channels the AMC writes for this bone, in file order (rx/ry/rz). */
+  dof: string[];
 }
 
 export interface AsfSkeleton {
@@ -38,8 +42,10 @@ export interface AsfSkeleton {
 }
 
 export interface AmcFrame {
-  /** Euler angles in degrees, in :bonedata order. */
+  /** Euler angles in degrees, three slots (rx, ry, rz) per bone in :bonedata order. */
   rotations: number[];
+  /** The root line's rotation (rx, ry, rz degrees): the whole body, not any one bone. */
+  rootRotation?: [number, number, number];
   /** Root translation in metres, when the root line carries one. */
   translation?: [number, number, number];
 }
@@ -97,6 +103,7 @@ export function parseAsf(text: string): AsfSkeleton {
     length: number;
     axisAngle: [number, number, number];
     axisOrder: string;
+    dof: string[];
   } | null = null;
 
   const flush = (): void => {
@@ -108,6 +115,7 @@ export function parseAsf(text: string): AsfSkeleton {
       length: current.length,
       axisAngle: current.axisAngle,
       axisOrder: current.axisOrder,
+      dof: current.dof,
     });
     boneOrder.push(current.name);
     current = null;
@@ -131,6 +139,8 @@ export function parseAsf(text: string): AsfSkeleton {
         length: 0,
         axisAngle: [0, 0, 0],
         axisOrder: "XYZ",
+        // A bone with no dof line takes three positional channels.
+        dof: ["rx", "ry", "rz"],
       };
       continue;
     }
@@ -155,6 +165,8 @@ export function parseAsf(text: string): AsfSkeleton {
       current.axisAngle = [num(parts[0]), num(parts[1]), num(parts[2])];
       current.axisOrder = (parts[3] ?? "XYZ").toUpperCase();
     }
+    const dofMatch = /^dof\s+(.+)$/i.exec(line);
+    if (dofMatch) current.dof = dofMatch[1].trim().toLowerCase().split(/\s+/);
   }
   flush();
 
@@ -231,13 +243,21 @@ export function parseAmc(text: string, skeleton: AsfSkeleton): AmcClip {
 
   let rotations: number[] | null = null;
   let translation: [number, number, number] | undefined;
+  let rootRotation: [number, number, number] | undefined;
+  const dofOf = new Map(skeleton.bones.map((b) => [b.name, b.dof]));
+  const SLOT: Record<string, number> = { rx: 0, ry: 1, rz: 2 };
 
   const commit = (): void => {
     if (rotations) {
-      frames.push(translation ? { rotations, translation } : { rotations });
+      frames.push({
+        rotations,
+        ...(translation ? { translation } : {}),
+        ...(rootRotation ? { rootRotation } : {}),
+      });
     }
     rotations = null;
     translation = undefined;
+    rootRotation = undefined;
   };
 
   for (const raw of text.split(/\r?\n/)) {
@@ -259,32 +279,30 @@ export function parseAmc(text: string, skeleton: AsfSkeleton): AmcClip {
 
     if (!rotations) continue;
 
-    let boneName = parts[0];
-    // The motion's root line is the pseudo-bone "root", which carries the
-    // global translation. Map it onto the skeleton's actual root bone.
-    const isPseudoRoot = boneName.toLowerCase() === "root";
-    if (isPseudoRoot) boneName = skeleton.root;
-
-    const idx = indexOf.get(boneName);
-    if (idx === undefined) continue;
-
+    const boneName = parts[0];
     const values = parts.slice(1).map(Number);
     if (values.some((n) => !Number.isFinite(n))) continue;
 
-    if (values.length >= 6) {
-      // Root: TX TY TZ RX RY RZ, translation in ASF length units.
-      const s = skeleton.lengthUnitsToMeters;
-      translation = [values[0] * s, values[1] * s, values[2] * s];
-      const c = idx * 3;
-      rotations[c] = values[3];
-      rotations[c + 1] = values[4];
-      rotations[c + 2] = values[5];
-    } else if (values.length >= 3) {
-      const c = idx * 3;
-      rotations[c] = values[0];
-      rotations[c + 1] = values[1];
-      rotations[c + 2] = values[2];
+    // The root line is the pseudo-bone "root": TX TY TZ RX RY RZ for the whole
+    // body. It is not any :bonedata bone (in CMU files the first bone under it
+    // is the left hip joint), so it is kept apart.
+    if (boneName.toLowerCase() === "root") {
+      if (values.length >= 6) {
+        const s = skeleton.lengthUnitsToMeters;
+        translation = [values[0] * s, values[1] * s, values[2] * s];
+        rootRotation = [values[3], values[4], values[5]];
+      }
+      continue;
     }
+
+    const idx = indexOf.get(boneName);
+    if (idx === undefined) continue;
+    // Values follow the bone's dof list: a knee writes only rx, a collarbone
+    // ry rz. Placing them positionally would drop or misplace them.
+    (dofOf.get(boneName) ?? []).forEach((dof, k) => {
+      const slot = SLOT[dof];
+      if (slot !== undefined && k < values.length) rotations![idx * 3 + slot] = values[k];
+    });
   }
 
   commit();
@@ -310,22 +328,23 @@ export function normaliseBoneName(name: string): string {
  */
 export function mapCmuBoneToContract(name: string): string | null {
   const n = normaliseBoneName(name).toLowerCase();
+  // An ASF bone's rotation sits at its proximal joint and turns its own
+  // segment, as a rig contract bone does: the femur is the thigh (UpLeg), the
+  // tibia the shin (Leg). Connector bones (hipjoint, upperneck, wrist) carry no
+  // contract joint; their rotation reaches the child through world-space FK.
   const table: Record<string, string> = {
-    lhipjoint: "LeftUpLeg",
-    rhipjoint: "RightUpLeg",
-    lfemur: "LeftLeg",
-    rfemur: "RightLeg",
-    ltibia: "LeftFoot",
-    rtibia: "RightFoot",
-    lfoot: "LeftToeBase",
-    rfoot: "RightToeBase",
+    lfemur: "LeftUpLeg",
+    rfemur: "RightUpLeg",
+    ltibia: "LeftLeg",
+    rtibia: "RightLeg",
+    lfoot: "LeftFoot",
+    rfoot: "RightFoot",
     ltoes: "LeftToeBase",
     rtoes: "RightToeBase",
     lowerback: "Spine",
     upperback: "Spine1",
     thorax: "Spine2",
     lowerneck: "Neck",
-    upperneck: "Head",
     head: "Head",
     lclavicle: "LeftShoulder",
     rclavicle: "RightShoulder",
@@ -337,4 +356,46 @@ export function mapCmuBoneToContract(name: string): string | null {
     rhand: "RightHand",
   };
   return table[n] ?? null;
+}
+
+const DEG = Math.PI / 180;
+
+/** AMC/ASF Euler in "x then y then z" order: matrix Rz * Ry * Rx, three's "ZYX". */
+function amcEuler(x: number, y: number, z: number): Quaternion {
+  return new Quaternion().setFromEuler(new Euler(x * DEG, y * DEG, z * DEG, "ZYX"));
+}
+
+/**
+ * World-space orientation of every bone for one frame (Acclaim forward
+ * kinematics): world = parentWorld * C * M * C^-1, where C is the bone's
+ * :bonedata axis frame and M its AMC rotation. At rest (M = identity) every
+ * bone's world orientation is identity, so the result is also each bone's
+ * rotation away from the ASF rest pose. Bones directly under the root inherit
+ * the root line's rotation.
+ */
+export function worldRotations(skeleton: AsfSkeleton, frame: AmcFrame): Map<string, Quaternion> {
+  const [rx, ry, rz] = frame.rootRotation ?? [0, 0, 0];
+  const root = amcEuler(rx, ry, rz);
+  const byName = new Map(skeleton.bones.map((b) => [b.name, b]));
+  const index = new Map(skeleton.boneOrder.map((n, i) => [n, i]));
+  const out = new Map<string, Quaternion>();
+
+  const solve = (name: string): Quaternion => {
+    const done = out.get(name);
+    if (done) return done;
+    const bone = byName.get(name)!;
+    const parent = bone.parent && byName.has(bone.parent) ? solve(bone.parent) : root;
+    const i = index.get(name)! * 3;
+    const r = frame.rotations;
+    const c = amcEuler(bone.axisAngle[0], bone.axisAngle[1], bone.axisAngle[2]);
+    const world = parent
+      .clone()
+      .multiply(c)
+      .multiply(amcEuler(r[i] ?? 0, r[i + 1] ?? 0, r[i + 2] ?? 0))
+      .multiply(c.clone().invert());
+    out.set(name, world);
+    return world;
+  };
+  for (const name of skeleton.boneOrder) solve(name);
+  return out;
 }
