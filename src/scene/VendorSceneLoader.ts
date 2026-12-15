@@ -33,8 +33,9 @@ import {
   type SceneState,
 } from "./Scene";
 import type { PoseData } from "../posing/PosableSkeleton";
+import { asset, site } from "../config/assets";
 
-export const VENDOR_SCENE_BASE = "/reference/library/scenes";
+export const VENDOR_SCENE_BASE = asset("reference/library/scenes");
 
 /** Vendor world units are centimetres; Poseify works in metres. */
 const CM_TO_M = 0.01;
@@ -91,7 +92,7 @@ export interface VendorSceneSummary {
 
 // --- the search index ------------------------------------------------------
 
-export const VENDOR_SCENE_INDEX_URL = `${VENDOR_SCENE_BASE}/index.json`;
+export const VENDOR_SCENE_INDEX_URL = site("catalog/scenes.json");
 
 let indexPromise: Promise<VendorSceneSummary[]> | null = null;
 

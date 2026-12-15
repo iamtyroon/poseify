@@ -21,7 +21,7 @@ const ROOT = join(import.meta.dirname, "..");
 const SOURCE = join(ROOT, "missing stuff", "animations", "10");
 const GIFS = join(ROOT, "missing stuff", "animations_gifs");
 const MOCAP = join(ROOT, "public", "vendor", "mocap");
-const MANIFEST = join(MOCAP, "clips.json");
+const MANIFEST = join(ROOT, "public", "catalog", "clips.json");
 const TAG = "poseify";
 const FPS = 30;
 

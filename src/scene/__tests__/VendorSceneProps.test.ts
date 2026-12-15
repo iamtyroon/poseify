@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { convertVendorScene } from "../VendorSceneLoader";
 
@@ -78,10 +80,13 @@ describe("convertVendorScene animal rigs", () => {
   });
 });
 
-describe("convertVendorScene author-uploaded props", () => {
+// Reads an extracted mesh from a local asset copy (npm run assets:pull); skipped
+// when the assets are not on disk, since they stream from Hugging Face.
+const hasLocalAssets = existsSync(join(process.cwd(), "public/reference/library/props/custom/christmas_tree.obj"));
+
+describe.skipIf(!hasLocalAssets)("convertVendorScene author-uploaded props", () => {
   it("loads an uploaded prop from its extracted mesh instead of skipping it", async () => {
     const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
     const data = readFileSync(join(process.cwd(), "public/reference/library/props/custom/christmas_tree.obj"), "utf8");
     const { scene, skipped } = convertVendorScene(
       { sceneObjects: { a: { isProp: true, isCustomProp: true, modelOrPropID: null, name: "christmas_treeobj.obj", customPropData: data, scale: { x: 84, y: 84, z: 84 } } } },

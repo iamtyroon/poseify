@@ -9,14 +9,15 @@ import * as THREE from "three";
 import { resolveContractBoneName } from "../rig/Retargeter";
 import type { PoseData } from "../posing/PosableSkeleton";
 import type { Pose } from "./Pose";
+import { asset, site } from "../config/assets";
+import { thumbUrl } from "../config/thumbs";
 
-export const VENDOR_POSE_BASE = "/reference/library/extracted_poses";
-export const VENDOR_POSE_THUMB_BASE =
-  "/reference/library/extracted_poses_imgs";
-export const VENDOR_POSE_INDEX_URL = `${VENDOR_POSE_BASE}/index.json`;
+export const VENDOR_POSE_BASE = asset("reference/library/extracted_poses");
+export const VENDOR_POSE_THUMB_BASE = asset("reference/library/extracted_poses_imgs");
+export const VENDOR_POSE_INDEX_URL = site("catalog/poses.json");
 
 /** Root that the index's stored paths are relative to. */
-const VENDOR_ROOT = "/reference/library";
+const VENDOR_ROOT = asset("reference/library");
 
 /**
  * Resolve an index path to a servable URL.
@@ -204,5 +205,5 @@ export async function loadVendorPose(
  */
 export function vendorPoseThumb(summary: VendorPoseSummary): string | null {
   if (!summary.thumb) return null;
-  return vendorUrl(summary.thumb);
+  return thumbUrl("poses", summary.thumb);
 }

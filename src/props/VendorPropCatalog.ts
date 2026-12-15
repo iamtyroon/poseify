@@ -2,6 +2,8 @@
 // describe the old integration only; they are not a list of bundled assets
 // or a source/license declaration for any user-supplied prop.
 
+import { asset } from "../config/assets";
+
 export interface VendorPropEntry {
   id: string;
   name: string;
@@ -15,8 +17,7 @@ export interface VendorPropEntry {
   scale?: number;
 }
 
-export const VENDOR_PROP_BASE = "/reference/library/props";
-export const VENDOR_PROP_THUMB_BASE = "/reference/library/props_images";
+export const VENDOR_PROP_BASE = asset("reference/library/props");
 
 export const VENDOR_PROP_CATALOG: readonly VendorPropEntry[] = [
   { id: "source_linstock", name: "Linstock", family: "Historical props", tags: ["linstock"], slug: "Cannon_Tool5_Linstock", file: "Cannon_Tool5_Linstock.fbx", premium: false, hasThumb: true },

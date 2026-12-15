@@ -7,6 +7,8 @@ import { HAND_BONES } from "./rig/RigContract";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 import PageNav from "./ui/PageNav.vue";
 import { objectThumbnail } from "./models/ModelThumbnail";
+import { asset, site } from "./config/assets";
+import { thumbUrl } from "./config/thumbs";
 import { buildProp } from "./props/PropCatalog";
 import { usePosing } from "./composables/usePosing";
 import type { CatalogEntry } from "./models/ModelCatalog";
@@ -673,12 +675,20 @@ const animationPageCount = computed(() =>
 watch(clipSearch, () => {
   animationPage.value = 0;
 });
+// Tiles show a static WebP; the animated GIF streams from the asset CDN only
+// while a tile is hovered or focused, and never under reduced motion.
+const previewClipId = ref<string | null>(null);
+const reduceMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+function clipTileImage(clip: { id: string; thumb?: string }): string | undefined {
+  if (clip.thumb && !reduceMotion && previewClipId.value === clip.id) return asset(`vendor/mocap/${clip.thumb}`);
+  return animationThumbs.value[clip.id];
+}
 watch([activeOverlay, pagedAnimations], async () => {
   if (activeOverlay.value !== "animations") return;
   for (const clip of pagedAnimations.value) {
     if (animationThumbs.value[clip.id]) continue;
     if (clip.thumb) {
-      animationThumbs.value = { ...animationThumbs.value, [clip.id]: `/vendor/mocap/${clip.thumb}` };
+      animationThumbs.value = { ...animationThumbs.value, [clip.id]: thumbUrl("animations", clip.thumb) };
       continue;
     }
     const loaded = await loadClip(clip.id);
@@ -707,7 +717,6 @@ function packPage<T>(rows: readonly T[], page: number): readonly T[] {
 
 // Scene tiles. The library ships no scene images, so each preview renders the
 // whole scene (posed models and props), one visible page at a time.
-const SCENE_THUMB_BASE = "/reference/library/scenes_imgs";
 interface SceneTile {
   id: string;
   name: string;
@@ -734,7 +743,7 @@ const sceneTiles = computed<SceneTile[]>(() => {
     title: scene.description || scene.name,
     // The original library scenes (numeric ids) ship a thumbnail; scenes added
     // later do not and are rendered instead.
-    image: /^\d+$/.test(scene.id) ? `${SCENE_THUMB_BASE}/${scene.id}_thumbnail.png` : undefined,
+    image: /^\d+$/.test(scene.id) ? thumbUrl("scenes", `${scene.id}_thumbnail`) : undefined,
     state: async () => (await loadVendorScene(scene.file, scene.name)).scene,
     apply: () => applyVendorScene(scene),
   }));
@@ -767,14 +776,14 @@ async function applySceneTile(tile: SceneTile): Promise<void> {
   if (!sceneError.value) showToast(`Loaded ${tile.name}`);
 }
 interface BundledHand { id: string; name: string; file: string; sides: ("Left" | "Right")[]; thumb: string | null }
-const refBase = "/reference/library";
+const refBase = asset("reference/library");
 const bundledHands = ref<BundledHand[]>([]);
 const bundledHandError = ref("");
 const matchingHands = computed(() => bundledHands.value.filter((entry) => entry.sides.includes(handSide.value) &&
   entry.name.toLowerCase().includes(handPoseSearch.value.trim().toLowerCase())));
 async function loadBundledHands() {
   try {
-    const res = await fetch(refBase + "/hand_poses/index.json");
+    const res = await fetch(site("catalog/hand-poses.json"));
     if (!res.ok) throw new Error("Could not load the hand pose library.");
     bundledHands.value = (await res.json()).hands;
     bundledHandError.value = "";
@@ -1160,7 +1169,7 @@ watch(
           <p v-else-if="!matchingHands.length && !visibleHandPoses.length" class="hint">No matching hand poses.</p>
           <div class="pose-grid hand-pose-grid">
             <button v-for="entry in matchingHands" :key="entry.id" type="button" class="pose-tile hand-pose-tile" @click="applyBundledHand(entry)">
-              <img v-if="entry.thumb" loading="lazy" :src="refBase + '/hand_poses_imgs/' + encodeURIComponent(entry.thumb)" :alt="entry.name" />
+              <img v-if="entry.thumb" loading="lazy" :src="thumbUrl('hand-poses', entry.thumb)" :alt="entry.name" />
               <span class="pose-name">{{ entry.name }}</span>
             </button>
           </div>
@@ -1193,8 +1202,12 @@ watch(
               :class="{ on: clip.id === activeClipId }"
               :title="`${clip.name} — ${clip.durationSeconds.toFixed(1)} seconds`"
               @click="selectClip(clip.id)"
+              @pointerenter="previewClipId = clip.id"
+              @pointerleave="previewClipId = null"
+              @focus="previewClipId = clip.id"
+              @blur="previewClipId = null"
             >
-              <img v-if="animationThumbs[clip.id]" :src="animationThumbs[clip.id]" :alt="`${clip.name} preview`" />
+              <img v-if="animationThumbs[clip.id]" :src="clipTileImage(clip)" :alt="`${clip.name} preview`" />
               <span v-else class="thumb placeholder" aria-hidden="true"></span>
               <span class="pose-name">{{ clip.name }}</span>
               <span class="clip-meta">{{ clip.durationSeconds.toFixed(1) }}s</span>

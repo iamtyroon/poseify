@@ -15,9 +15,9 @@ import { PosableSkeleton } from "../PosableSkeleton";
 // the (gitignored) source download and converted clips are present.
 const ROOT = process.cwd();
 const SOURCE = join(ROOT, "missing stuff", "animations");
-const MANIFEST = join(ROOT, "public", "vendor", "mocap", "clips.json");
+const MANIFEST = join(ROOT, "public", "catalog", "clips.json");
 const CLIPS = ["c9c6a2cf-b96c-11e4-a802-0aaa78deedf9", "009b2b9b-2974-40f2-8825-feb4db36a6b2"];
-const available = existsSync(MANIFEST) && CLIPS.every((id) => existsSync(join(SOURCE, "4", `${id}.fbx`)));
+const available = existsSync(MANIFEST) && existsSync(join(ROOT, "public", "reference", "library")) && CLIPS.every((id) => existsSync(join(SOURCE, "4", `${id}.fbx`)));
 
 const parse = (file: string): THREE.Group => {
   const buf = readFileSync(file);
@@ -40,7 +40,7 @@ function hipHeight(get: (n: string) => THREE.Object3D): number {
 function medianError(folder: number, model: string, retarget: boolean): number {
   const library = JSON.parse(readFileSync(MANIFEST, "utf8")) as ClipLibrary;
   const config = findModel(model)!;
-  const root = parse(join(ROOT, "public", config.path!));
+  const root = parse(join(ROOT, "public", "reference", "library", (config as { file: string }).file));
   restoreSkinBindPose(root);
   normaliseToMetres(root);
   const skeleton = new PosableSkeleton(root, config, { bindHands: true });

@@ -16,6 +16,7 @@ import {
   type AnimationClip,
   type ReferenceRig,
 } from "./Clip";
+import { asset, site } from "../config/assets";
 
 export interface ClipSummary {
   id: string;
@@ -38,7 +39,7 @@ export interface ClipLibrary {
   clips: ClipSummary[];
 }
 
-const BASE = "/vendor/mocap";
+const BASE = asset("vendor/mocap");
 
 let libraryPromise: Promise<ClipLibrary> | null = null;
 const clipCache = new Map<string, AnimationClip>();
@@ -49,7 +50,7 @@ export function loadClipLibrary(): Promise<ClipLibrary> {
 
   libraryPromise = (async () => {
     try {
-      const res = await fetch(`${BASE}/clips.json`);
+      const res = await fetch(site("catalog/clips.json"));
       if (!res.ok) return { version: 1, clips: [] } as ClipLibrary;
       const parsed = JSON.parse(await res.text()) as ClipLibrary;
       if (parsed.version !== 1 || !Array.isArray(parsed.clips)) {

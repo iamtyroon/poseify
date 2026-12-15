@@ -84,11 +84,14 @@ import {
 } from "../props/PropCatalog";
 import {
   VENDOR_PROP_BASE,
-  VENDOR_PROP_THUMB_BASE,
   VENDOR_PROP_CATALOG,
   type VendorPropEntry,
 } from "../props/VendorPropCatalog";
 import { CUSTOM_PROP_CATALOG } from "../props/CustomPropCatalog";
+import { VENDOR_CATALOG } from "../models/VendorCatalog";
+import { thumbUrl } from "../config/thumbs";
+
+const VENDOR_MODEL_IDS = new Set(VENDOR_CATALOG.map((model) => model.id));
 import {
   centreOnOrigin,
   flattenLibraryProp,
@@ -773,7 +776,8 @@ export function usePosing() {
     try {
       for (const config of MODEL_CATALOG) {
         if (thumbnails.value[config.id]) continue;
-        const url = await modelThumbnail(config);
+        // Library models have a prebuilt WebP; only local figures render live.
+        const url = VENDOR_MODEL_IDS.has(config.id) ? thumbUrl("models", config.id) : await modelThumbnail(config);
         if (url) thumbnails.value = { ...thumbnails.value, [config.id]: url };
       }
     } finally { thumbnailsLoading = false; }
@@ -1609,7 +1613,7 @@ export function usePosing() {
   /** Thumbnail for a vendor prop, or null when the imported missed it. */
   function vendorPropThumb(entry: VendorPropEntry): string | null {
     if (!entry.hasThumb) return null;
-    return `${VENDOR_PROP_THUMB_BASE}/${entry.slug}.png`;
+    return thumbUrl("props", entry.slug);
   }
 
   /**

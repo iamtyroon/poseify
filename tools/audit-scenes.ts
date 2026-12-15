@@ -26,6 +26,7 @@ import { clonePosable } from "../src/scene/SceneThumbnail";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC = join(ROOT, "public");
 const SCENES = join(PUBLIC, "reference", "library", "scenes");
+const SCENE_INDEX = join(PUBLIC, "catalog", "scenes.json");
 const OUT = join(ROOT, "tools", "out", "scene-audit.json");
 
 // Thresholds, in metres.
@@ -176,7 +177,7 @@ function audit(summary: VendorSceneSummary): Finding {
   return { id: summary.id, name: summary.name, file: summary.file, severity, issues };
 }
 
-const rawIndex = JSON.parse(readFileSync(join(SCENES, "index.json"), "utf8"));
+const rawIndex = JSON.parse(readFileSync(SCENE_INDEX, "utf8"));
 const index: VendorSceneSummary[] = Array.isArray(rawIndex)
   ? rawIndex
   : (Object.values(rawIndex).find(Array.isArray) as VendorSceneSummary[]);

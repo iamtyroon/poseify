@@ -13,7 +13,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "clips:build": "vite-node tools/build-clips.ts",
-    "scenes:audit": "vite-node tools/audit-scenes.ts"
+    "scenes:audit": "vite-node tools/audit-scenes.ts",
+    "assets:pull": "node tools/pull-assets.ts",
+    "thumbs:build": "node tools/build-thumbs.ts"
   },
   "dependencies": {
     "three": "^0.169.0"
@@ -22,6 +24,8 @@
     "@types/node": "^22.7.5",
     "@types/three": "^0.169.0",
     "@vitejs/plugin-vue": "^6.0.1",
+    "playwright-core": "^1.66.0",
+    "sharp": "^0.35.6",
     "typescript": "^5.6.3",
     "vite": "^7.1.0",
     "vitest": "^3.2.4",

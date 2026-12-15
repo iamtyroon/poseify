@@ -2,6 +2,8 @@
 // Props that scene authors uploaded into reference-library scenes; the meshes
 // were embedded in the scene files and are extracted to props/custom/.
 
+import { asset } from "../config/assets";
+
 export interface CustomPropEntry {
   id: string;
   name: string;
@@ -12,7 +14,7 @@ export interface CustomPropEntry {
   scale: number;
 }
 
-export const CUSTOM_PROP_BASE = "/reference/library/props/custom";
+export const CUSTOM_PROP_BASE = asset("reference/library/props/custom");
 
 export const CUSTOM_PROP_CATALOG: readonly CustomPropEntry[] = [
   { id: "custom_maid_apron", name: "Maid apron", file: "maid_apron.obj", key: "maid_apronobj.obj:250392", scale: 1 },

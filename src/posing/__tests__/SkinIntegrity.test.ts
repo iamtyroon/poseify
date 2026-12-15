@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
@@ -12,10 +12,15 @@ import { clonePosable } from "../../scene/SceneThumbnail";
 // a PosableSkeleton leaves the skin exactly on the mesh at rest. Recomputing
 // the authored bind inverses once sent every vertex ~175 m off (cm vs m),
 // which shredded every figure in the viewport and scene previews.
+// The FBX files stream from Hugging Face; these checks run only when a local
+// copy is present (npm run assets:pull) and are skipped otherwise.
+
+const LIBRARY = join(process.cwd(), "public", "reference", "library");
+const available = existsSync(LIBRARY);
 
 function loadReal(id: string): { root: THREE.Object3D; config: NonNullable<ReturnType<typeof findModel>> } {
   const config = findModel(id)!;
-  const buf = readFileSync(join(process.cwd(), "public", config.path!));
+  const buf = readFileSync(join(LIBRARY, (config as { file: string }).file));
   const root = new FBXLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), "");
   restoreSkinBindPose(root);
   normaliseToMetres(root);
@@ -43,7 +48,7 @@ function restSkinError(root: THREE.Object3D): number {
   return worst;
 }
 
-describe("skin integrity on real rigs", () => {
+describe.skipIf(!available)("skin integrity on real rigs", () => {
   it.each(["bot_x_fixed", "horse"])("%s stays on its mesh after the skeleton is built", (id) => {
     const { root, config } = loadReal(id);
     new PosableSkeleton(root, config, { requireHands: false, bindHands: true });
@@ -59,7 +64,7 @@ describe("skin integrity on real rigs", () => {
   });
 });
 
-describe("animal scene poses", () => {
+describe.skipIf(!available)("animal scene poses", () => {
   it("a humanoid-named cat poses its tail without exposing it as a joint handle", () => {
     const { root, config } = loadReal("cat");
     const skeleton = new PosableSkeleton(root, config, { requireHands: false, bindHands: true });

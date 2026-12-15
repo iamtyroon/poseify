@@ -30,7 +30,7 @@ import { clipToJson, type AnimationClip } from "../src/anim/Clip";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE = join(ROOT, "tools", "cache", "cmu");
-const OUT = join(ROOT, "public", "vendor", "mocap", "clips.json");
+const OUT = join(ROOT, "public", "catalog", "clips.json");
 
 const CMU_BASE = "http://mocap.cs.cmu.edu/subjects";
 const TARGET_CLIPS = 130;
@@ -337,7 +337,7 @@ async function main(): Promise<void> {
   // clip metadata up front and fetches motion data only when a clip is played.
   // A single 55 MB file would have to be downloaded in full before anything
   // could play.
-  const clipDir = join(dirname(OUT), "clips");
+  const clipDir = join(ROOT, "public", "vendor", "mocap", "clips");
   mkdirSync(clipDir, { recursive: true });
 
   const manifest = clips.map((clip) => {

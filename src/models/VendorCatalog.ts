@@ -1,8 +1,9 @@
 // Bundled original the reference library model catalog. See ATTRIBUTION.md.
 
 import { DEFAULT_LOAD_CONFIG, type ModelLoadConfig } from "./ModelLoadConfig";
+import { asset } from "../config/assets";
 
-export const VENDOR_BASE = "/reference/library";
+export const VENDOR_BASE = asset("reference/library");
 
 type Gizmo = Partial<
   Pick<ModelLoadConfig, "boneSize" | "handBoneSize" | "hipBoneSize">
