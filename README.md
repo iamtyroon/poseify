@@ -15,7 +15,7 @@ npm run dev
 
 Open the URL printed by Vite. The original sourced library is included:
 33 models, 5,170 body poses, 61 hand poses, 5,543 scenes, their props and
-thumbnails, and 130 CMU motion-capture clips. The pickers load reference files
+thumbnails, and 2,446 animation clips. The pickers load reference files
 on demand from this checkout.
 See [asset attribution](ATTRIBUTION.md) for source and licensing.
 
