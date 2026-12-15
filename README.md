@@ -13,12 +13,25 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite. The original sourced library is included:
-33 models, 5,170 body poses, 61 hand poses, 5,543 scenes, their props and
-thumbnails. The pickers load reference files on demand from this checkout.
-The 2,446 animation clips are not in the checkout yet; they arrive with the
-asset CDN (see Future updates).
-See [asset attribution](ATTRIBUTION.md) for source and licensing.
+Open the URL printed by Vite. The library (33 models, 5,170 body poses,
+61 hand poses, 5,543 scenes, their props and 2,446 animations) streams from the
+[`Tesfaalem/poseify-assets`](https://huggingface.co/datasets/Tesfaalem/poseify-assets)
+dataset on Hugging Face, pinned to one commit. The pickers' indexes and WebP
+thumbnails ship with the app, so they appear instantly; a file is fetched only
+when you pick it. See [asset attribution](ATTRIBUTION.md) for source and licensing.
+
+Or use it online: **https://iamtyroon.github.io/poseify/**
+
+### Work offline
+
+Install the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli)
+(`pip install -U "huggingface_hub[cli,hf_xet]"`), then download the pinned assets
+into `public/` (about 1.9 GB, ignored by Git) and serve them locally:
+
+```sh
+npm run assets:pull
+VITE_ASSET_BASE= npm run dev
+```
 
 ### Use your own figures
 
@@ -28,14 +41,11 @@ is ignored by Git. Nothing moves or deletes your original files.
 
 The bundled models and your local figures appear in the same picker. Posing
 requires a supported rig. Keep private local figures out of production builds;
-use a clean checkout to build for distribution.
+use a clean checkout (no `public/reference`, `public/vendor` or local figures)
+to build for distribution.
 
 ## Future updates
 
-- **Assets from a CDN:** models, poses, scenes, props and animations load
-  from a Hugging Face dataset instead of this repository, so a clone is
-  small and needs no setup. See
-  [the asset CDN spec](docs/tech-spec-asset-cdn.md).
 - **Accounts and community uploads:** sign in with Google, then publish
   your poses, hand poses, scenes and animations to a shared community
   library that anyone can search by username.

@@ -11,7 +11,10 @@ declaration does not license assets from other creators.
 
 ## Models and motion capture
 
-The bundled reference assets under `public/reference/library/` are included
-with permission and are not covered by Poseify’s MIT code license. This does
-not grant a separate license to reuse the assets outside this repository.
-Optional user-supplied local figures and presets remain private.
+The reference assets (models, poses, hand poses, scenes, props and animations)
+are hosted in the [`Tesfaalem/poseify-assets`](https://huggingface.co/datasets/Tesfaalem/poseify-assets)
+dataset on Hugging Face and redistributed there with the owner's permission, for
+use with Poseify. The picker thumbnails in `public/thumbs/` are derived from them.
+They are not covered by Poseify's MIT code license, and no separate license is
+granted to reuse them outside Poseify. Optional user-supplied local figures and
+presets remain private.
