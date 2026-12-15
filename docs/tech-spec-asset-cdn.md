@@ -1,6 +1,6 @@
 # Tech spec: assets on a CDN and community uploads
 
-Status: draft · Part A next, Part B later · Owner: Tyroon · Last updated: 2026-12-15
+Status: Part A shipped (dataset `Tesfaalem/poseify-assets`, pinned `c82723b32da05702b8ff476c36f8d51d86854e29`; app on GitHub Pages) · Part B later · Owner: Tyroon · Last updated: 2026-12-15
 
 ## 1. Summary
 
@@ -119,6 +119,8 @@ public/thumbs/
   scenes/<id>.webp  props/<id>.webp  animations/<uuid>.webp  # ~160 px, ~6-8 KB each, ~16k files
 ```
 
+As built: each WebP keeps its source image's base name (`poses/75_0_thumbnail.webp`, `props/<slug>.webp`, `hand-poses/<name>.pose.webp`), so the indexes are moved unchanged; `src/config/thumbs.ts` maps a source name to its WebP. 15,946 files, 105 MB.
+
 The index files still point at data by the same relative paths (for example `extracted_poses/75_0.pose.pma`, `clips/<uuid>.json`). The code resolves those paths against the dataset, not the site.
 
 The dataset, `poseify-assets`:
@@ -150,8 +152,8 @@ Rules:
 1. Install the CLI: `pip install -U "huggingface_hub[cli,hf_xet]"`, then run `hf auth login` with a token that can write to the dataset.
 2. Create the dataset: `hf repo create poseify-assets --repo-type dataset` (public).
 3. Upload from a staging folder with the exact layout from §5.1:
-   `hf upload-large-folder <hf-user>/poseify-assets --repo-type=dataset ./asset-staging`
-   This command can resume, so run it again after any interruption.
+   `hf upload <hf-user>/poseify-assets ./asset-staging . --repo-type dataset`
+   (hf 2.7 removed `upload-large-folder`; `hf upload` splits a large folder into commits itself and skips files already uploaded, so run it again after any interruption.)
    Staging can be made by linking `public/reference` and `public/vendor/mocap`. Pack each raw rig folder into `sources/animations/<rig>.tar` (for example `tar -cf asset-staging/sources/animations/10.tar -C "missing stuff/animations" 10`) rather than uploading 73k loose files.
 4. Write the dataset card: licence and permission text, what `sources/` holds and that the app never reads it, and a link to Poseify.
 5. Write down the resulting commit SHA. It becomes `ASSET_REVISION` (§5.3).
@@ -376,7 +378,7 @@ Phase A (needs only the HF username):
 | A5 | Remove assets from the tree and update `.gitignore` | Repo working tree is under 10 MB |
 | A6 | Performance check: open each picker on a cold cache and scroll 500 thumbnails | No requests to HF until an item is picked; no visible stalls |
 | A7 | Picker layer (§5.1, §5.5): `tools/build-thumbs.ts` and a model-thumbnail capture script write `public/thumbs/`; indexes move to `public/catalog/`; Models picker uses the WebP; animated GIF on hover only | Every picker renders from `public/catalog` and `public/thumbs`; an animation picker page downloads under 0.5 MB on a cold cache |
-| A8 | Pack and upload the 30 raw rig folders as `sources/animations/<rig>.tar`, plus the folder-to-model README | `hf download` of one archive restores that rig folder exactly |
+| A8 | Pack and upload the 30 raw rig folders (HF public storage is best-effort with no hard cap, checked 2026-12-15, so the 40 GB are allowed) as `sources/animations/<rig>.tar`, plus the folder-to-model README | `hf download` of one archive restores that rig folder exactly |
 
 Phase B (later, after Part A; listed under "Future updates" in the README):
 
@@ -408,8 +410,8 @@ Phase B (later, after Part A; listed under "Future updates" in the README):
 
 ## 9. Open questions
 
-1. HF username, which goes into every URL.
-2. Hosted domain for the app, which Google OAuth origins and CORS need.
+1. ~~HF username~~ `Tesfaalem`.
+2. Hosted domain for the app, which Google OAuth origins and CORS need. **GitHub Pages:** the app is hosted at https://iamtyroon.github.io/poseify/ (`.github/workflows/pages.yml` builds and deploys on every push to `main`; Vite `base` is `/poseify/` for builds, and site-served paths use `import.meta.env.BASE_URL` via `site()` in `src/config/assets.ts`). For Part B the OAuth origin and CORS entry is `https://iamtyroon.github.io`.
 3. ~~Can users create animations?~~ Not yet. Poseify only plays animations today. An animation editor is a planned future update, so the community `anim` type waits for it.
 4. Should published community items be editable, or only deletable? This spec assumes editable (D10).
 5. Rewrite Git history to drop the old 448 MB (`git filter-repo` plus a force-push)? This can't be undone and breaks existing clones.
