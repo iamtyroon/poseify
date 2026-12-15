@@ -378,7 +378,7 @@ Phase A (needs only the HF username):
 | A5 | Remove assets from the tree and update `.gitignore` | Repo working tree is under 10 MB |
 | A6 | Performance check: open each picker on a cold cache and scroll 500 thumbnails | No requests to HF until an item is picked; no visible stalls |
 | A7 | Picker layer (§5.1, §5.5): `tools/build-thumbs.ts` and a model-thumbnail capture script write `public/thumbs/`; indexes move to `public/catalog/`; Models picker uses the WebP; animated GIF on hover only | Every picker renders from `public/catalog` and `public/thumbs`; an animation picker page downloads under 0.5 MB on a cold cache |
-| A8 | Pack and upload the 30 raw rig folders (HF public storage is best-effort with no hard cap, checked 2026-12-15, so the 40 GB are allowed) as `sources/animations/<rig>.tar`, plus the folder-to-model README | `hf download` of one archive restores that rig folder exactly |
+| A8 | ~~Pack and upload the 30 raw rig folders~~ **Done** 2026-12-16: 30 archives, 41.9 GB, `4.tar` restore verified byte-exact (HF public storage is best-effort with no hard cap, checked 2026-12-15) as `sources/animations/<rig>.tar`, plus the folder-to-model README | `hf download` of one archive restores that rig folder exactly |
 
 Phase B (later, after Part A; listed under "Future updates" in the README):
 
