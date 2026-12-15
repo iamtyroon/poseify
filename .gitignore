@@ -12,13 +12,11 @@ tools/cache/cmu/
 
 # Local asset directories are not tracked. Keep source model files private.
 src/local-models/
-public/vendor/*
-!public/vendor/mocap/
-public/vendor/mocap/*
-!public/vendor/mocap/clips.json
-!public/vendor/mocap/clips/
-public/vendor/mocap/clips/*
-!public/vendor/mocap/clips/[0-9][0-9]_[0-9][0-9].json
+# Asset data streams from Hugging Face (src/config/assets.ts); a local copy
+# from `npm run assets:pull` lives here and is never tracked.
+public/reference/
+public/vendor/
+public/.cache/
 
 # Local dev-server log, written by `npm run dev`.
 dev.log
