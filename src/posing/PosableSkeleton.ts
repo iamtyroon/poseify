@@ -13,6 +13,7 @@ import { retargetSkeleton, type RetargetResult } from "../rig/Retargeter";
 import { isControlBone } from "../rig/RigInference";
 import { orderAnchors, resolveAnchorTarget, type Anchor } from "./Anchors";
 import { gizmoSizeFor, type ModelLoadConfig } from "../models/ModelLoadConfig";
+import type { ReferenceRig } from "../anim/Clip";
 
 export type BoneRotation = [number, number, number, number];
 
@@ -107,6 +108,143 @@ export class PosableSkeleton {
 
     // IK chains are humanoid limbs; other rigs pose by FK only.
     if (options.enableIK !== false && retarget.ok) this.setupIK();
+
+    this.restHips = this.getRootBone()?.position.clone() ?? null;
+    this.restLowest = this.lowestBoneHeight();
+
+    // Rest orientation of each bone in character space (relative to the
+    // model root) and its nearest posable ancestor, for fromReference.
+    const toCharacter = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const nameOf = new Map([...this.bones].map(([name, bone]) => [bone as THREE.Object3D, name]));
+    for (const [name, bone] of this.bones) {
+      this.restCharacter.set(name, toCharacter.clone().multiply(bone.getWorldQuaternion(new THREE.Quaternion())));
+      this.restCharacterAt.set(name, this.root.worldToLocal(bone.getWorldPosition(new THREE.Vector3())));
+      let up = bone.parent;
+      while (up && up !== this.root && !nameOf.has(up)) up = up.parent;
+      this.characterParent.set(name, up ? nameOf.get(up) ?? null : null);
+    }
+  }
+
+  private readonly restCharacter = new Map<string, THREE.Quaternion>();
+  private readonly restCharacterAt = new Map<string, THREE.Vector3>();
+  private readonly characterParent = new Map<string, string | null>();
+  private readonly alignments = new WeakMap<ReferenceRig, Map<string, THREE.Quaternion>>();
+
+  /**
+   * Per arm bone, the swing that points this rig's rest bone where the
+   * reference rig's rest bone points. Models load in their skin bind pose,
+   * and arms are where bind poses differ by convention (A-pose vs T-pose):
+   * unaligned, an A-pose model keeps its arms low through every clip. Legs and
+   * spine are left alone, because there a different rest shape is anatomy (a
+   * werewolf's bent legs) that the clip should keep.
+   */
+  private alignTo(reference: ReferenceRig): Map<string, THREE.Quaternion> {
+    const cached = this.alignments.get(reference);
+    if (cached) return cached;
+    const align = new Map<string, THREE.Quaternion>();
+    for (const name of this.bones.keys()) {
+      if (!/^(Left|Right)(Shoulder|Arm|ForeArm|Hand)/.test(name)) continue;
+      const child = segmentChild(name);
+      const a = this.restCharacterAt.get(name);
+      const b = child && this.restCharacterAt.get(child);
+      const ra = reference[name]?.at;
+      const rb = child && reference[child]?.at;
+      if (!a || !b || !ra || !rb) continue;
+      const mine = b.clone().sub(a);
+      const theirs = new THREE.Vector3(...rb).sub(new THREE.Vector3(...ra));
+      if (mine.lengthSq() < 1e-12 || theirs.lengthSq() < 1e-12) continue;
+      align.set(name, new THREE.Quaternion().setFromUnitVectors(mine.normalize(), theirs.normalize()));
+    }
+    this.alignments.set(reference, align);
+    return align;
+  }
+
+  /**
+   * Re-express rotations authored relative to another rig's rest pose so each
+   * bone makes the same character-space motion on this rig.
+   *
+   * Clip rotations are local to the reference rig's bones. Models that share
+   * the bone names can still orient those bones' local axes differently (the
+   * Mixamo bots differ by up to 176 degrees), so applying the numbers as-is
+   * turns limbs the wrong way. Here each reference bone's character-space
+   * change is rebuilt parent-first (delta = delta(parent) * C * rel * C^-1,
+   * with C its rest orientation), then mapped onto this rig's rest M after
+   * swinging it to the reference's rest direction A (alignTo):
+   * rel' = M^-1 * (delta(parent') * A(parent'))^-1 * delta * A * M.
+   */
+  fromReference(pose: PoseData, reference: ReferenceRig): PoseData {
+    const delta = new Map<string, THREE.Quaternion>();
+    for (const [name, { parent, rest }] of Object.entries(reference)) {
+      const c = new THREE.Quaternion(...rest);
+      const r = pose[name];
+      const own = r
+        ? c.clone().multiply(new THREE.Quaternion(...r).normalize()).multiply(c.clone().invert())
+        : new THREE.Quaternion();
+      const base = (parent && delta.get(parent)) || new THREE.Quaternion();
+      delta.set(name, base.clone().multiply(own));
+    }
+    const align = this.alignTo(reference);
+    const identity = new THREE.Quaternion();
+    const out: PoseData = {};
+    // Every bone the reference knows is set, not only the ones the frame
+    // names: a bone at rest still needs its swing to the reference's rest.
+    for (const name of new Set([...Object.keys(pose), ...Object.keys(reference)])) {
+      const d = delta.get(name);
+      const m = this.restCharacter.get(name);
+      if (!d || !m) {
+        // Bones the reference does not describe keep their authored rotation.
+        if (pose[name]) out[name] = pose[name];
+        continue;
+      }
+      const parent = this.characterParent.get(name);
+      const dp = (parent && delta.get(parent)) || identity;
+      const ap = (parent && align.get(parent)) || identity;
+      const q = m
+        .clone()
+        .invert()
+        .multiply(dp.clone().multiply(ap).invert())
+        .multiply(d)
+        .multiply(align.get(name) ?? identity)
+        .multiply(m);
+      out[name] = [q.x, q.y, q.z, q.w];
+    }
+    return out;
+  }
+
+  // Bind hip position and lowest-joint height, for grounding clip frames.
+  private readonly restHips: THREE.Vector3 | null;
+  private readonly restLowest: number;
+  private grounded = false;
+
+  /** Height of the lowest contract joint, in the model root's space. */
+  private lowestBoneHeight(): number {
+    this.root.updateMatrixWorld(true);
+    const toRoot = this.root.matrixWorld.clone().invert();
+    const p = new THREE.Vector3();
+    let lowest = Infinity;
+    for (const bone of this.bones.values()) {
+      lowest = Math.min(lowest, p.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(toRoot).y);
+    }
+    return lowest;
+  }
+
+  /**
+   * Move the hips vertically so the lowest joint sits where it does at rest.
+   *
+   * Clip frames carry rotations only, so a crouch or kneel would otherwise
+   * keep standing hip height and float. Works from the bind hip position, so
+   * it is idempotent and independent of units and model scale.
+   */
+  groundToRest(): void {
+    const hips = this.getRootBone();
+    if (!hips?.parent || !this.restHips || !Number.isFinite(this.restLowest)) return;
+    hips.position.copy(this.restHips);
+    const lift = this.restLowest - this.lowestBoneHeight();
+    const from = this.root.localToWorld(new THREE.Vector3());
+    const to = this.root.localToWorld(new THREE.Vector3(0, lift, 0));
+    hips.position.add(hips.parent.worldToLocal(to).sub(hips.parent.worldToLocal(from)));
+    hips.updateMatrixWorld(true);
+    this.grounded = true;
   }
 
   private addRemainingBones(into: Map<string, THREE.Bone>): void {
@@ -284,6 +422,9 @@ export class PosableSkeleton {
     rootScale?: [number, number, number],
   ): void {
     const hips = this.getRootBone();
+    // A grounded clip frame moved the hips; the next pose starts from bind.
+    if (this.grounded && hips && this.restHips) hips.position.copy(this.restHips);
+    this.grounded = false;
     const bindRoot = this.rootOffset.copy(hips?.position ?? new THREE.Vector3());
     this.resetPose();
     for (const [name, r] of Object.entries(pose)) {
@@ -600,4 +741,20 @@ function findSkinnedMesh(
   );
 }
 
-
+/**
+ * The contract bone a bone's segment points at: the next joint down its own
+ * chain. Null for chain ends and for Hips, whose children fork.
+ */
+function segmentChild(name: string): string | null {
+  const next: Record<string, string> = { Spine: "Spine1", Spine1: "Spine2", Spine2: "Neck", Neck: "Head" };
+  const side = /^(Left|Right)(.+)$/.exec(name);
+  if (!side) return next[name] ?? null;
+  const [, s, part] = side;
+  const limb: Record<string, string> = {
+    Shoulder: "Arm", Arm: "ForeArm", ForeArm: "Hand", Hand: "HandMiddle1",
+    UpLeg: "Leg", Leg: "Foot", Foot: "ToeBase",
+  };
+  if (limb[part]) return s + limb[part];
+  const finger = /^(Hand(?:Thumb|Index|Middle|Ring|Pinky))([1-3])$/.exec(part);
+  return finger ? `${s}${finger[1]}${Number(finger[2]) + 1}` : null;
+}

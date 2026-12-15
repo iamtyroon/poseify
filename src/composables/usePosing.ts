@@ -76,6 +76,7 @@ import {
   type AnimationClip,
   type ClipSummary,
 } from "../anim/ClipPlayer";
+import type { ReferenceRig } from "../anim/Clip";
 import {
   PROP_CATALOG,
   buildProp,
@@ -1386,6 +1387,8 @@ export function usePosing() {
   // ---------------------------------------------------------- animations
 
   const clipSummaries = ref<ClipSummary[]>([]);
+  // The rig the clips were authored on; frames are re-expressed for each model.
+  let clipReference: ReferenceRig | undefined;
   const clipSearch = ref("");
   const clipError = ref<string | null>(null);
   const playing = ref(false);
@@ -1406,6 +1409,7 @@ export function usePosing() {
     clipError.value = null;
     const library = await loadClipLibrary();
     clipSummaries.value = library.clips;
+    clipReference = library.reference;
     if (library.clips.length === 0) {
       clipError.value =
         "No motion clips found. Run `npm run clips:build` to fetch and convert them.";
@@ -1418,7 +1422,9 @@ export function usePosing() {
   }): void {
     const active = models.value.find((m) => m.config.id === activeModelId.value);
     if (!active) return;
-    active.skeleton.applyPose(frame.rotations);
+    const { skeleton } = active;
+    skeleton.applyPose(clipReference ? skeleton.fromReference(frame.rotations, clipReference) : frame.rotations);
+    skeleton.groundToRest();
   }
 
   async function selectClip(id: string): Promise<boolean> {

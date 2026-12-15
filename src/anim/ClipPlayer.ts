@@ -14,6 +14,7 @@ import {
   sampleClip,
   clipToJson,
   type AnimationClip,
+  type ReferenceRig,
 } from "./Clip";
 
 export interface ClipSummary {
@@ -26,10 +27,14 @@ export interface ClipSummary {
   drivenBones: readonly string[];
   hasTranslation: boolean;
   file: string;
+  /** Preview image path relative to the mocap root, when the source shipped one. */
+  thumb?: string;
 }
 
 export interface ClipLibrary {
   version: 1;
+  /** The rig the clips' rotations are relative to; see PosableSkeleton.fromReference. */
+  reference?: ReferenceRig;
   clips: ClipSummary[];
 }
 

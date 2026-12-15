@@ -21,7 +21,24 @@ export interface AnimationClip {
   drivenBones: readonly string[];
   // Root translation per frame in metres, when the source clip had one.
   translation?: [number, number, number][];
+  // Preview image path relative to the mocap root (manifest entries only).
+  thumb?: string;
 }
+
+/**
+ * Rest pose of the rig a clip library was authored on: each contract bone's
+ * nearest contract ancestor, rest orientation and joint position in character
+ * space, listed parents first. Lets playback move every bone the way it moved
+ * on the reference rig, whatever rest pose or local axes the model has.
+ */
+export type ReferenceRig = Record<
+  string,
+  {
+    parent: string | null;
+    rest: [number, number, number, number];
+    at: [number, number, number];
+  }
+>;
 
 export interface ClipLibraryFile {
   version: 1;

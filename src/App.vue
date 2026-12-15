@@ -15,7 +15,7 @@ import { SHORTCUT_HELP } from "./prefs/Shortcuts";
 import { isHidden, isLocked } from "./scene/ObjectState";
 import { PASS_LABELS, type RenderPass } from "./export/RenderPasses";
 import { handPoseThumbnail } from "./pose/HandPoseThumbnail";
-import { poseThumbnailer } from "./pose/PoseThumbnail";
+import { clipThumbnail } from "./anim/ClipThumbnail";
 import { loadClip } from "./anim/ClipPlayer";
 
 const {
@@ -525,7 +525,7 @@ function onSearchEscape(): void {
   if (overlaySearch.value) overlaySearch.value = "";
   else searchOpen.value = false;
 }
-const PICKERS: OverlayName[] = ["models", "props", "poses", "animations", "scenes"];
+const PICKERS: OverlayName[] = ["models", "props", "poses", "scenes"];
 const isPicker = computed(() => activeOverlay.value !== null && PICKERS.includes(activeOverlay.value));
 
 // Origin awareness: a panel grows out of the point that opened it. Keyboard
@@ -677,16 +677,16 @@ watch([activeOverlay, pagedAnimations], async () => {
   if (activeOverlay.value !== "animations") return;
   for (const clip of pagedAnimations.value) {
     if (animationThumbs.value[clip.id]) continue;
+    if (clip.thumb) {
+      animationThumbs.value = { ...animationThumbs.value, [clip.id]: `/vendor/mocap/${clip.thumb}` };
+      continue;
+    }
     const loaded = await loadClip(clip.id);
     const frame = loaded?.frames[Math.floor((loaded.frames.length - 1) / 2)];
     if (!frame) continue;
-    const image = await poseThumbnailer().thumbnail({
-      id: `animation-preview:${clip.id}`,
-      name: clip.name,
-      tags: clip.tags,
-      bones: frame.rotations,
-      source: "clip",
-    });
+    const previewModel = catalog.find((model) => model.id === "mannequin_male") ?? catalog[0];
+    if (!previewModel) continue;
+    const image = await clipThumbnail(previewModel, clip.id, frame);
     if (image) animationThumbs.value = { ...animationThumbs.value, [clip.id]: image };
   }
 });
@@ -1031,7 +1031,7 @@ watch(
     <section
       v-if="activeOverlay"
       class="overlay"
-      :class="{ 'hand-overlay': activeOverlay === 'hands', 'picker-overlay': isPicker, 'camera-overlay': activeOverlay === 'camera' }"
+      :class="{ 'hand-overlay': activeOverlay === 'hands' || activeOverlay === 'animations', 'picker-overlay': isPicker, 'camera-overlay': activeOverlay === 'camera' }"
       role="dialog"
       :aria-label="overlayTitle"
     >
@@ -1199,12 +1199,6 @@ watch(
               <span class="pose-name">{{ clip.name }}</span>
               <span class="clip-meta">{{ clip.durationSeconds.toFixed(1) }}s</span>
             </button>
-          </div>
-          <div v-if="activeClipId" class="animation-transport">
-            <button type="button" class="chip" @click="togglePlayback()">{{ playing ? "Pause" : "Play" }}</button>
-            <button type="button" class="chip" @click="stopPlayback()">Stop</button>
-            <input class="scrub" type="range" min="0" :max="clipDuration" step="0.01" :value="clipTime" @input="seekClip(Number(($event.target as HTMLInputElement).value))" />
-            <span class="hint">{{ clipTime.toFixed(1) }} / {{ clipDuration.toFixed(1) }}s</span>
           </div>
         </div>
         <!-- Models -->
@@ -1735,6 +1729,13 @@ watch(
         </ul>
       </section>
     </aside>
+
+    <div v-if="activeClipId" class="animation-transport" role="group" aria-label="Animation playback">
+      <button type="button" class="chip" @click="togglePlayback()">{{ playing ? "Pause" : "Play" }}</button>
+      <button type="button" class="chip" @click="stopPlayback()">Stop</button>
+      <input class="scrub" type="range" min="0" :max="clipDuration" step="0.01" :value="clipTime" aria-label="Animation time" @input="seekClip(Number(($event.target as HTMLInputElement).value))" />
+      <span class="hint">{{ clipTime.toFixed(1) }} / {{ clipDuration.toFixed(1) }}s</span>
+    </div>
 
     <nav v-if="hasSelectedModel" class="model-dock" aria-label="Selected model actions">
       <button type="button" class="model-tool" title="Pose library" aria-label="Pose library" @click="openOverlay('poses')"><span>♟</span></button>
@@ -2650,11 +2651,24 @@ button.chip.tile.loading {
   color: var(--poseify-text-dim);
 }
 
+/* Floats above the model dock so a loaded clip stays playable with every
+ * panel closed. */
 .animation-transport {
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  bottom: 60px;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 600px;
+  width: min(600px, calc(100vw - 16px));
+  padding: 4px 8px;
+  border: 1px solid var(--poseify-border);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--poseify-panel) 92%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 18px #0006;
 }
 
 .animation-transport .scrub {
