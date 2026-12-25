@@ -1,5 +1,5 @@
-// User preferences that must survive a reload: favourited models, model/pose
-// picker filters, quality settings and whether the onboarding tour has run.
+// User preferences that must survive a reload: favourited models, picker
+// filters, export and dock settings, and saved camera views.
 // Plain localStorage, no server, no account.
 
 import { ref, watch } from "vue";
@@ -13,8 +13,8 @@ export interface Prefs {
   showFavoritesOnly: boolean;
   exportTransparencyDefault: boolean;
   snapPropsByDefault: boolean;
-  autoKeyframes: boolean;
-  onboardingDone: boolean;
+  /** Show names under the dock icons. */
+  dockLabels: boolean;
   /**
    * Named camera framings, so an artist can park a view and come back to it
    * while posing something else. Validated on read because localStorage is
@@ -22,12 +22,11 @@ export interface Prefs {
    */
   cameraPresets: CameraPose[];
   /**
-   * User-defined joint groups and anchors. Validated on read for the same
+   * User-defined joint groups. Validated on read for the same
    * reason as cameraPresets: localStorage is user-editable and outlives any
    * single app version.
    */
   jointGroups: unknown;
-  anchors: unknown;
 }
 
 const DEFAULTS: Prefs = {
@@ -35,11 +34,9 @@ const DEFAULTS: Prefs = {
   showFavoritesOnly: false,
   exportTransparencyDefault: false,
   snapPropsByDefault: true,
-  autoKeyframes: false,
-  onboardingDone: false,
+  dockLabels: true,
   cameraPresets: [],
   jointGroups: [],
-  anchors: [],
 };
 
 function read(): Prefs {
@@ -55,10 +52,9 @@ function read(): Prefs {
         ? parsed.favorites.filter((id): id is string => typeof id === "string")
         : [],
       cameraPresets: validateCameraPoses(parsed.cameraPresets),
-      // Validated by the owning modules, which know the bone and anchor
-      // contracts; storing them raw here keeps Preferences free of rig imports.
+      // Validated by the owning modules, which know the bone
+      // contract; storing them raw here keeps Preferences free of rig imports.
       jointGroups: parsed.jointGroups,
-      anchors: parsed.anchors,
     };
   } catch {
     return { ...DEFAULTS };
@@ -94,15 +90,7 @@ export function usePreferences() {
     prefs.value = { ...prefs.value, [key]: value };
   }
 
-  function completeOnboarding(): void {
-    set("onboardingDone", true);
-  }
-
-  function restartOnboarding(): void {
-    set("onboardingDone", false);
-  }
-
-  return { prefs, isFavorite, toggleFavorite, set, completeOnboarding, restartOnboarding };
+  return { prefs, isFavorite, toggleFavorite, set };
 }
 
 

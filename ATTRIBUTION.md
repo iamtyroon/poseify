@@ -8,6 +8,7 @@ declaration does not license assets from other creators.
 - [Three.js](https://github.com/mrdoob/three.js) — MIT
 - [Vue](https://github.com/vuejs/core), [Vite](https://github.com/vitejs/vite),
   and [Vitest](https://github.com/vitest-dev/vitest) — MIT
+- [Instrument Sans](https://github.com/Instrument/instrument-sans) (`public/fonts/`) — SIL Open Font License 1.1
 
 ## Models and motion capture
 

@@ -10,6 +10,7 @@
 // PoseController, so it can be unit tested without a Vue runtime.
 
 import * as THREE from "three";
+import { clonePosable } from "./SceneThumbnail";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { ObjectState, ObjectTransform } from "./Scene";
@@ -86,7 +87,6 @@ export class ObjectController {
   private readonly gizmoHelper: THREE.Object3D;
   private readonly helperRoot = new THREE.Group();
   private readonly pivot = new THREE.Object3D();
-  private readonly camera: THREE.Camera;
   private readonly orbit: OrbitControls;
   private target: THREE.Object3D | null = null;
   private isDragging = false;
@@ -100,7 +100,6 @@ export class ObjectController {
     camera: THREE.Camera,
     orbit: OrbitControls,
   ) {
-    this.camera = camera;
     this.orbit = orbit;
 
     this.gizmo = new TransformControls(camera, domElement);
@@ -113,11 +112,14 @@ export class ObjectController {
     this.gizmo.attach(this.pivot);
     this.gizmoHelper.visible = false;
 
+    let orbitWas = true;
     this.gizmo.addEventListener("dragging-changed", (event) => {
       const dragging = (event as unknown as { value: boolean }).value;
       this.isDragging = dragging;
       // Orbit must yield while the gizmo is dragged or the camera fights it.
-      this.orbit.enabled = !dragging;
+      // Restore rather than enable, or a drag would undo Lock camera.
+      if (dragging) orbitWas = this.orbit.enabled;
+      this.orbit.enabled = !dragging && orbitWas;
       if (!dragging) {
         this.pivot.scale.set(1, 1, 1);
         this.lastScale.set(1, 1, 1);
@@ -228,16 +230,28 @@ export class ObjectController {
    * would silently change the other.
    */
   duplicateObject(root: THREE.Object3D, offsetX: number): THREE.Object3D {
-    const clone = root.clone(true);
+    // Copied in its own colours, so clearing the copy's colour restores them.
+    const color = (root.userData as { posifyColor?: string }).posifyColor;
+    clearObjectColor(root);
+    // A plain clone would share the skeleton and draw on top of the original.
+    const clone = clonePosable(root);
+    clone.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      // Its own materials, or recolouring one would recolour both.
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone();
+    });
+    if (color) {
+      setObjectColor(root, color);
+      setObjectColor(clone, color);
+    }
     clone.position.x += offsetX;
     const source = root.userData as {
       posifyHidden?: boolean;
       posifyLocked?: boolean;
-      posifyColor?: string;
     };
     const cloneData = clone.userData as typeof source;
     cloneData.posifyHidden = source.posifyHidden;
-    cloneData.posifyColor = source.posifyColor;
     // A duplicate must be immediately editable, so it never inherits a lock.
     delete cloneData.posifyLocked;
     return clone;

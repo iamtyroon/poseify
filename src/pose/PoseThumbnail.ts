@@ -115,7 +115,7 @@ export class PoseThumbnailer {
       const parentName = RIG_PARENTS[name];
       const parent = parentName ? bones.get(parentName) : undefined;
       const rest = restOf(name);
-      if (parent) {
+      if (parent && parentName) {
         bone.position.copy(rest.sub(restOf(parentName)));
         parent.add(bone);
       } else {

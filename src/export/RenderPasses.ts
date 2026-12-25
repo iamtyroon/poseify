@@ -75,55 +75,58 @@ export function hideAll(
   };
 }
 
-/**
- * View-space normals packed into RGB.
- *
- * The normal is transformed into view space and mapped from [-1,1] to [0,1],
- * which is what image-space conditioning models expect.
- */
-export function createNormalMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    vertexShader: [
-      "varying vec3 vViewNormal;",
-      "void main() {",
-      "  vViewNormal = normalize( normalMatrix * normal );",
-      "  gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );",
-      "}",
-    ].join("\n"),
-    fragmentShader: [
-      "varying vec3 vViewNormal;",
-      "void main() {",
-      "  gl_FragColor = vec4( vViewNormal * 0.5 + 0.5, 1.0 );",
-      "}",
-    ].join("\n"),
-    side: THREE.DoubleSide,
+/** View-space normals mapped from [-1,1] to RGB, following the posed skin. */
+export function createNormalMaterial(): THREE.MeshNormalMaterial {
+  return new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+}
+
+/** Nearest and farthest distance from the camera of anything visible. */
+export function depthRange(scene: THREE.Object3D, camera: THREE.Camera): [number, number] {
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  let near = Infinity;
+  let far = 0;
+  scene.traverseVisible((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const { count } = o.geometry.getAttribute("position");
+    for (let i = 0; i < count; i += 1) {
+      // Follows the posed skin, not the rest pose.
+      const depth = -o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z;
+      if (depth <= 0) continue;
+      near = Math.min(near, depth);
+      far = Math.max(far, depth);
+    }
   });
+  return near < far ? [near, far] : [0, 1];
 }
 
 /**
- * Normalised depth: near geometry black, far geometry white.
- *
- * Normalising by camera far keeps the gradient readable across the whole
- * scene instead of crushing everything into the near plane.
+ * Depth the way ControlNet expects it: nearest white, farthest dark, spread
+ * over what is in the scene. The farthest point stays above black so it still
+ * stands out from an empty background.
  */
-export function createDepthMaterial(camera: THREE.Camera): THREE.ShaderMaterial {
-  const cam = camera as THREE.PerspectiveCamera & THREE.OrthographicCamera;
-  const far = cam.far ?? 100;
+export function createDepthMaterial([near, far]: readonly [number, number]): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uFar: { value: far } },
+    uniforms: { uNear: { value: near }, uFar: { value: far } },
     vertexShader: [
+      "#include <common>",
+      "#include <skinning_pars_vertex>",
       "varying float vDepth;",
       "void main() {",
-      "  vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );",
+      "  #include <skinbase_vertex>",
+      "  #include <begin_vertex>",
+      "  #include <skinning_vertex>",
+      "  #include <project_vertex>",
       "  vDepth = -mvPosition.z;",
-      "  gl_Position = projectionMatrix * mvPosition;",
       "}",
     ].join("\n"),
     fragmentShader: [
+      "uniform float uNear;",
       "uniform float uFar;",
       "varying float vDepth;",
       "void main() {",
-      "  float d = clamp( vDepth / uFar, 0.0, 1.0 );",
+      "  float d = mix( 1.0, 0.15, clamp( ( vDepth - uNear ) / ( uFar - uNear ), 0.0, 1.0 ) );",
       "  gl_FragColor = vec4( vec3( d ), 1.0 );",
       "}",
     ].join("\n"),
@@ -183,7 +186,7 @@ export class CannyPass {
   );
   private readonly quadGeometry = new THREE.PlaneGeometry(2, 2);
   private readonly material: THREE.ShaderMaterial;
-  private readonly flatMaterial: THREE.MeshBasicMaterial;
+  private readonly edgeMaterial: THREE.MeshNormalMaterial;
 
   constructor(width: number, height: number) {
     this.target = new THREE.WebGLRenderTarget(width, height, {
@@ -196,14 +199,15 @@ export class CannyPass {
       uniforms: {
         tDiffuse: { value: this.target.texture },
         uTexel: { value: new THREE.Vector2(1 / width, 1 / height) },
-        uThreshold: { value: 0.08 },
+        uThreshold: { value: 0.45 },
       },
       vertexShader: QUAD_VERTEX,
       fragmentShader: SOBEL_FRAGMENT,
       depthTest: false,
       depthWrite: false,
     });
-    this.flatMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    // Normals, not flat white: edges inside a body and between figures show too.
+    this.edgeMaterial = new THREE.MeshNormalMaterial();
     this.quadScene.add(new THREE.Mesh(this.quadGeometry, this.material));
   }
 
@@ -212,7 +216,7 @@ export class CannyPass {
     const restore = hideAll(helpers, true);
     const previousBackground = ctx.scene.background;
     ctx.scene.background = new THREE.Color(0x000000);
-    ctx.scene.overrideMaterial = this.flatMaterial;
+    ctx.scene.overrideMaterial = this.edgeMaterial;
     ctx.renderer.setRenderTarget(this.target);
     ctx.renderer.clear();
     ctx.renderer.render(ctx.scene, ctx.camera);
@@ -226,7 +230,7 @@ export class CannyPass {
   dispose(): void {
     this.target.dispose();
     this.material.dispose();
-    this.flatMaterial.dispose();
+    this.edgeMaterial.dispose();
     this.quadGeometry.dispose();
   }
 }

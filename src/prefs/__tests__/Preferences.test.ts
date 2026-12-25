@@ -20,7 +20,7 @@ describe("preferences", () => {
   it("falls back to defaults when nothing is stored", async () => {
     const { prefs } = await loadPrefs();
     expect(prefs.value.favorites).toEqual([]);
-    expect(prefs.value.onboardingDone).toBe(false);
+    expect(prefs.value.dockLabels).toBe(true);
   });
 
   it("toggles a favorite on and off", async () => {
@@ -43,12 +43,12 @@ describe("preferences", () => {
   it("recovers from a corrupt favourites array", async () => {
     store.set(
       "poseify.prefs.v1",
-      JSON.stringify({ favorites: "not-an-array", onboardingDone: true }),
+      JSON.stringify({ favorites: "not-an-array", dockLabels: false }),
     );
     const { prefs, isFavorite } = await loadPrefs();
     expect(prefs.value.favorites).toEqual([]);
     expect(isFavorite("horse")).toBe(false);
-    expect(prefs.value.onboardingDone).toBe(true);
+    expect(prefs.value.dockLabels).toBe(false);
   });
 
   it("drops non-string favourite ids", async () => {

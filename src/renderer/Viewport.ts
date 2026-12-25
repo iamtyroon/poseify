@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SceneEnvironment } from "../scene/SceneEnvironment";
 import { DepthPreview } from "./DepthPreview";
-import { CameraRig, DEFAULT_CAMERA_POSE, type CameraPose } from "./CameraRig";
+import { CameraRig, DEFAULT_CAMERA_POSE } from "./CameraRig";
 
 // Owns the WebGL renderer, scene, camera and orbit controls.
 // Kept framework-free so later milestone systems attach without a Vue dependency.
@@ -33,7 +33,7 @@ export class Viewport {
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x14161a);
+    this.scene.background = new THREE.Color(0x161617);
 
     this.camera = new THREE.PerspectiveCamera(
       DEFAULT_CAMERA_POSE.fov,
@@ -73,9 +73,17 @@ export class Viewport {
   resize(): void {
     const { clientWidth, clientHeight } = this.container;
     if (clientWidth === 0 || clientHeight === 0) return;
-    this.camera.aspect = clientWidth / clientHeight;
+    const aspect = clientWidth / clientHeight;
+    // A view taller than wide crops the sides (closing the phone's library
+    // sheet does this), so step back or in to keep the same width in view.
+    const step = Math.min(1, this.camera.aspect) / Math.min(1, aspect);
+    const { target } = this.controls;
+    this.camera.position.sub(target).multiplyScalar(step).add(target);
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(clientWidth, clientHeight, false);
+    // Resizing clears the canvas; redraw now so opening a panel does not flash.
+    this.renderer.render(this.scene, this.camera);
   }
 
   start(): void {
@@ -88,7 +96,7 @@ export class Viewport {
       const delta = Math.min((now - previous) / 1000, 0.1);
       previous = now;
       this.onFrame?.(delta);
-      this.controls.update();
+      this.cameraRig.step();
       this.renderer.render(this.scene, this.camera);
     };
     loop();

@@ -103,7 +103,7 @@ export class JointHandles {
   private readonly group = new THREE.Group();
   private readonly geometry: THREE.BufferGeometry;
   private readonly backplate: THREE.SpriteMaterial;
-  private readonly materials: Record<HandleColor, THREE.MeshBasicMaterial>;
+  private readonly materials: Record<HandleColor, THREE.MeshStandardMaterial>;
   private skeleton: PosableSkeleton | null = null;
   private visible = false;
   private highlighted = false;
@@ -281,7 +281,7 @@ export class JointHandles {
     for (const child of [...this.group.children]) this.group.remove(child);
   }
 
-  private materialForBone(name: string): THREE.MeshBasicMaterial {
+  private materialForBone(name: string): THREE.MeshStandardMaterial {
     const side = name.toLowerCase();
     if (side.includes("hip")) return this.materials.hips;
     if (side.includes("left")) return this.materials.left;

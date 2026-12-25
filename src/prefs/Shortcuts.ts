@@ -91,22 +91,32 @@ export function resolveShortcut(event: KeyboardEvent): ShortcutAction | null {
   return null;
 }
 
-export const SHORTCUT_HELP: readonly { keys: string; label: string }[] = [
-  { keys: "Ctrl/Cmd + Z", label: "Undo" },
-  { keys: "Ctrl/Cmd + Shift + Z", label: "Redo" },
-  { keys: "Delete / Backspace", label: "Remove selected model or prop" },
-  { keys: "R", label: "Reset the selected model's pose" },
-  { keys: "G", label: "Move the selected object" },
-  { keys: "Shift + R", label: "Rotate the selected object" },
-  { keys: "S", label: "Scale the selected object" },
-  { keys: "Shift + D", label: "Duplicate the selected object" },
-  { keys: "Shift + H", label: "Show / hide the selected object" },
-  { keys: "L", label: "Lock / unlock the selected object" },
-  { keys: "X", label: "Switch Pose Sides (mirror the whole body)" },
-  { keys: "Alt + R", label: "Reset the selected joint only" },
-  { keys: "F", label: "Show only favourited models" },
-  { keys: "Space", label: "Play / pause the animation clip" },
-  { keys: "H", label: "Frame the scene in the viewport" },
-  { keys: "Ctrl/Cmd + ,", label: "Open settings" },
-  { keys: "?", label: "Show this list" },
+export const SHORTCUT_GROUPS: readonly {
+  title: string;
+  rows: readonly { label: string; keys: readonly string[] }[];
+}[] = [
+  { title: "Pose", rows: [
+    { label: "Reset pose", keys: ["R"] },
+    { label: "Reset the selected joint", keys: ["Alt", "R"] },
+    { label: "Swap left and right", keys: ["X"] },
+    { label: "Play or pause the animation", keys: ["Space"] },
+  ] },
+  { title: "Selected object", rows: [
+    { label: "Move", keys: ["G"] },
+    { label: "Rotate", keys: ["Shift", "R"] },
+    { label: "Scale", keys: ["S"] },
+    { label: "Duplicate", keys: ["Shift", "D"] },
+    { label: "Hide or show", keys: ["Shift", "H"] },
+    { label: "Lock or unlock", keys: ["L"] },
+    { label: "Delete", keys: ["Del"] },
+  ] },
+  { title: "Workspace", rows: [
+    { label: "Undo", keys: ["Ctrl", "Z"] },
+    { label: "Redo", keys: ["Ctrl", "Shift", "Z"] },
+    { label: "Frame the scene", keys: ["H"] },
+    { label: "Favourite figures only", keys: ["F"] },
+    { label: "Close a panel, then deselect", keys: ["Esc"] },
+    { label: "Settings", keys: ["Ctrl", ","] },
+    { label: "This list", keys: ["?"] },
+  ] },
 ];

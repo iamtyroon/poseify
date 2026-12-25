@@ -8,7 +8,7 @@
 // override, so assuming "restore to null" would clobber it.
 
 import * as THREE from "three";
-import { createDepthMaterial } from "../export/RenderPasses";
+import { createDepthMaterial, depthRange } from "../export/RenderPasses";
 
 export class DepthPreview {
   private readonly scene: THREE.Scene;
@@ -36,7 +36,7 @@ export class DepthPreview {
     if (on === this.active) return on;
     if (on) {
       this.previous = this.scene.overrideMaterial;
-      this.material = createDepthMaterial(this.camera);
+      this.material = createDepthMaterial(depthRange(this.scene, this.camera));
       this.scene.overrideMaterial = this.material;
     } else {
       this.scene.overrideMaterial = this.previous;

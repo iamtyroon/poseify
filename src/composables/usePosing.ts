@@ -22,7 +22,6 @@ import {
   groupIdFromName,
   removeGroup,
   resolveGroupBones,
-  resetGroupBones,
   selectableBones,
   upsertGroup,
   validateGroups,
@@ -32,17 +31,17 @@ import {
   removeAnchor,
   upsertAnchor,
   validateAnchor,
-  validateAnchors,
   type Anchor,
 } from "../posing/Anchors";
+import { jointLabel } from "../posing/jointLabels";
 import { resolveShortcut, type ShortcutAction } from "../prefs/Shortcuts";
 import type { GridState, LightState } from "../scene/SceneEnvironment";
 import {
-  RENDER_PASSES,
   exportModelObj,
   exportPasses,
   type ExportResult,
 } from "../export/Exporter";
+import type { RenderPass } from "../export/RenderPasses";
 import { exportSceneObj, type SceneObjSource } from "../export/ObjExport";
 import type { ObjExportResult } from "../export/Exporter";
 import { sourcedLibrary } from "../library/SourcedLibrary";
@@ -70,7 +69,6 @@ import {
 import { poseThumbnailer } from "../pose/PoseThumbnail";
 import {
   ClipPlayer,
-  collectClipTags,
   filterClips,
   loadClipLibrary,
   type AnimationClip,
@@ -103,9 +101,9 @@ import {
 import { createImagePlane, updateImagePlane } from "../props/ImagePlane";
 import {
   emptyScene,
-  parseScene,
-  sceneToJson,
+  type ObjectState,
   type PropAttach,
+  type SceneSummary,
   type SceneState,
 } from "../scene/Scene";
 import {
@@ -141,7 +139,6 @@ import {
   loadScene as loadStoredScene,
   readSceneFile,
   saveScene,
-  type SceneSummary,
 } from "../scene/SceneStorage";
 
 export interface PosedModel {
@@ -180,14 +177,14 @@ export interface ImagePlaneEntry {
 }
 
 /**
- * Monotonic instance counter for PosedModel.instanceId.
+ * Monotonic instance counter for figures and props.
  *
  * Module scope on purpose: ids must stay unique across scene rebuilds inside
  * one session, and a reload clears them along with everything else.
  */
 let modelInstanceCounter = 0;
 
-function nextModelInstanceId(catalogId: string): string {
+function nextInstanceId(catalogId: string): string {
   modelInstanceCounter += 1;
   return `${catalogId}#${modelInstanceCounter}`;
 }
@@ -264,7 +261,10 @@ export function usePosing() {
     return prop ? { root: prop.root, prop } : null;
   }
 
-  async function attachModel(config: CatalogEntry): Promise<PosedModel> {
+  // Uploaded figures are not in the catalogue, so undo needs their config kept.
+  const uploadedConfigs = new Map<string, CatalogEntry>();
+
+  async function loadPosedModel(config: CatalogEntry): Promise<PosedModel> {
     const vp = viewport.value;
     if (!vp) throw new Error("Viewport not ready");
 
@@ -298,31 +298,55 @@ export function usePosing() {
       config,
       skeleton,
       root,
-      instanceId: nextModelInstanceId(config.id),
+      instanceId: nextInstanceId(config.id),
     };
     models.value = [...models.value, posed];
+    if (!findModel(config.id)) uploadedConfigs.set(config.id, config);
     return posed;
+  }
+
+  async function attachModel(config: CatalogEntry): Promise<PosedModel> {
+    const posed = await loadPosedModel(config);
+    commit();
+    return posed;
+  }
+
+  /** Replace the selected figure, keeping its pose, place and attached props. */
+  async function swapSelectedModel(config: CatalogEntry): Promise<PosedModel> {
+    const old = models.value.find((m) => m.instanceId === selectedObjectId.value);
+    const next = await loadPosedModel(config);
+    if (old) {
+      next.root.position.copy(old.root.position);
+      next.root.quaternion.copy(old.root.quaternion);
+      next.root.updateMatrixWorld(true);
+      next.skeleton.applyPose(old.skeleton.getPose());
+      for (const prop of props.value) {
+        if (!prop.attach || old.skeleton.getBone(prop.attach.bone) !== prop.root.parent) continue;
+        if (applySavedAttach(prop.root, next.skeleton.getBone(prop.attach.bone), prop.attach)) continue;
+        viewport.value?.scene.attach(prop.root);
+        prop.attach = null;
+      }
+      viewport.value?.scene.remove(old.root);
+      // Take the old figure's slot, so the order in the scene does not change.
+      models.value = models.value
+        .filter((m) => m !== next)
+        .map((m) => (m === old ? next : m));
+      anchors.value = anchors.value.map((a) =>
+        a.figure === old.instanceId ? { ...a, figure: next.instanceId, id: `${next.instanceId}:${a.bone}` } : a);
+    }
+    commit();
+    return next;
   }
 
   function setActive(id: string | null): void {
     activeModelId.value = id;
-    const posed = models.value.find((m) => m.config.id === id) ?? null;
+    const posed = models.value.find((m) => m.instanceId === id) ?? null;
     controller.value?.setSkeleton(posed?.skeleton ?? null);
     boneNames.value = posed ? [...posed.skeleton.getBoneNames()] : [];
     selectedBone.value = null;
     // Handles belong to whichever figure is active, and an attach in flight
     // targets that figure's joints.
     refreshHandles();
-  }
-
-  /** Switch figures while carrying the current joint rotations onto the new rig. */
-  function activateModelWithPose(id: string): void {
-    const target = models.value.find((model) => model.config.id === id);
-    if (!target || id === activeModelId.value) return;
-    const source = activeSkeleton();
-    if (source) target.skeleton.applyPose(source.getPose());
-    setActive(id);
-    commit();
   }
 
   function selectBone(name: string | null): void {
@@ -346,7 +370,8 @@ export function usePosing() {
     if (!posed || !vp) return;
     vp.scene.remove(posed.root);
     models.value = models.value.filter((m) => m.instanceId !== posed.instanceId);
-    if (activeModelId.value === id) setActive(null);
+    anchors.value = anchors.value.filter((a) => a.figure !== posed.instanceId);
+    if (activeModelId.value === posed.instanceId) setActive(null);
     // Selection ids embed the model index, so a removal invalidates any
     // object selection rather than silently pointing at the wrong figure.
     selectObject(null);
@@ -354,11 +379,15 @@ export function usePosing() {
     models.value.forEach((m, i) => {
       m.root.position.x = i * 1.1;
     });
+    commit();
   }
 
   function resetPose(): void {
-    const posed = models.value.find((m) => m.config.id === activeModelId.value);
-    posed?.skeleton.resetPose();
+    const posed = models.value.find((m) => m.instanceId === activeModelId.value);
+    if (!posed) return;
+    endClip();
+    posed.skeleton.resetPose();
+    commit();
   }
 
   // ------------------------------------------- Phase 2: pose surgery
@@ -407,7 +436,7 @@ export function usePosing() {
       const shown = missing.slice(0, 3).join(", ");
       const more = missing.length > 3 ? ", ..." : "";
       handPoseError.value =
-        `${activeModelName.value} cannot take "${pose.name}": ` +
+        `${activeModelName()} cannot take "${pose.name}": ` +
         `missing ${missing.length} finger bone(s) (${shown}${more}).`;
       return false;
     }
@@ -422,7 +451,7 @@ export function usePosing() {
 
   function activeModelName(): string {
     return (
-      models.value.find((m) => m.config.id === activeModelId.value)?.config.name ??
+      models.value.find((m) => m.instanceId === activeModelId.value)?.config.name ??
       "This model"
     );
   }
@@ -481,14 +510,13 @@ export function usePosing() {
   const jointGroups = ref<JointGroup[]>(
     validateGroups(usePreferences().prefs.value.jointGroups),
   );
-  const anchors = ref<Anchor[]>(
-    validateAnchors(usePreferences().prefs.value.anchors),
-  );
+  // Pins name figures and props placed in this session, so they are not stored;
+  // the pose they produce is saved like any other.
+  const anchors = ref<Anchor[]>([]);
   const groupDraftName = ref("");
   const groupDraftBones = ref<string[]>([]);
   const anchorDraftBone = ref<string | null>(null);
   const anchorDraftTarget = ref<Anchor["target"] | null>(null);
-  const anchorDraftOffset = ref<[number, number, number]>([0, 0, 0]);
   const anchorError = ref<string | null>(null);
 
   /** Bones this model has, for the group editor and anchor pickers. */
@@ -571,26 +599,25 @@ export function usePosing() {
   watch(jointGroups, (value) => {
     usePreferences().set("jointGroups", value);
   }, { deep: true });
-  watch(anchors, (value) => {
-    usePreferences().set("anchors", value);
-  }, { deep: true });
 
-  /**
-   * Create an anchor from the current draft.
-   *
-   * Cycles are rejected here, at creation, rather than discovered in the
-   * per-frame pass where there is no safe way to recover.
-   */
+  /** Hold a hand or foot of the active figure to the drafted target, where it is now. */
   function createAnchor(): boolean {
     const bone = anchorDraftBone.value;
     const target = anchorDraftTarget.value;
-    if (!bone || !target) return false;
-    const candidate: Anchor = {
-      id: `anchor_${bone}`,
-      bone,
-      target,
-      offset: [...anchorDraftOffset.value],
-    };
+    const skeleton = activeSkeleton();
+    const figure = activeModelId.value;
+    if (!bone || !target || !skeleton || !figure) return false;
+    const holder = target.kind === "bone"
+      ? skeleton.getBone(target.name)
+      : props.value.find((p) => p.id === target.id)?.root;
+    const at = skeleton.getWorldPosition(bone);
+    if (!holder || !at) {
+      anchorError.value = "That joint or prop is no longer in the scene.";
+      return false;
+    }
+    holder.updateWorldMatrix(true, false);
+    const offset = holder.worldToLocal(at.clone()).toArray();
+    const candidate: Anchor = { id: `${figure}:${bone}`, figure, bone, target, offset };
     const check = validateAnchor(candidate, anchors.value);
     if (!check.ok) {
       anchorError.value = check.reason;
@@ -598,31 +625,23 @@ export function usePosing() {
     }
     anchors.value = upsertAnchor(anchors.value, candidate);
     anchorError.value = null;
-    groupStatus.value = `Anchored ${bone}`;
-    anchorDraftBone.value = null;
     anchorDraftTarget.value = null;
-    anchorDraftOffset.value = [0, 0, 0];
     return true;
   }
 
   function deleteAnchor(id: string): void {
-    // Removing an anchor must not move the bone: it stays exactly where the
-    // last pass left it rather than snapping back to bind.
+    // The limb stays exactly where the last pass left it.
     anchors.value = removeAnchor(anchors.value, id);
     anchorError.value = null;
   }
 
-  /**
-   * Run the anchor constraint pass for this frame.
-   *
-   * Called from the render loop after IK and before the skeleton is applied,
-   * which is what lets an anchor win over an IK solve being dragged.
-   */
+  /** Bend pinned limbs to reach; called every frame, after IK and playback. */
   function updateAnchors(): void {
-    const skeleton = activeSkeleton();
-    if (!skeleton || anchors.value.length === 0) return;
-    const props = new Map(props.value.map((p) => [p.id, p.root]));
-    skeleton.applyAnchors(anchors.value, props);
+    if (anchors.value.length === 0) return;
+    const targets = new Map(props.value.map((p) => [p.id, p.root]));
+    for (const model of models.value) {
+      model.skeleton.applyAnchors(anchors.value.filter((a) => a.figure === model.instanceId), targets);
+    }
   }
   const clipboard = new PoseClipboard();
   const clipboardStatus = ref<string | null>(null);
@@ -630,7 +649,7 @@ export function usePosing() {
   /** The active model's skeleton, or null when nothing is selected. */
   function activeSkeleton(): PosableSkeleton | null {
     return (
-      models.value.find((m) => m.config.id === activeModelId.value)?.skeleton ??
+      models.value.find((m) => m.instanceId === activeModelId.value)?.skeleton ??
       null
     );
   }
@@ -744,7 +763,7 @@ export function usePosing() {
     const pose = lastPose.value;
     if (pose) {
       mutateActivePose(
-        (s) => s.applyPose(pose, inPlace.value ? undefined : pose.rootOffset),
+        (s) => s.applyPose(pose.bones, inPlace.value ? undefined : pose.rootOffset),
         inPlace.value ? "Applied in place" : "Applied with root offset",
       );
     }
@@ -962,6 +981,10 @@ export function usePosing() {
     pc.onSelect = (name) => {
       selectedBone.value = name;
     };
+    // Joint and limb drags are pushed to history on drag end, like the object gizmo.
+    pc.onPoseChange = () => {
+      gizmoDirty.value = true;
+    };
     // While a prop is waiting for a joint, a viewport click picks the joint
     // instead of selecting a bone. The handles do the picking, so the target
     // is guaranteed to be a joint the artist can actually see.
@@ -1010,11 +1033,12 @@ export function usePosing() {
         : undefined;
       const model = selected && models.value.find((item) => item.instanceId === selected.id);
       if (model) {
-        setActive(model.config.id);
+        setActive(model.instanceId);
         selectObject(model.instanceId);
       } else {
         selectObject(selected?.id ?? null);
-        setActive(null);
+        // A clicked prop leaves the figure active, so it can be attached to it.
+        if (!selected) setActive(null);
       }
     };
     vp.scene.add(pc.helper);
@@ -1054,12 +1078,13 @@ export function usePosing() {
       // Handles follow the pose, so they re-place after every frame that moved
       // something rather than only on attach.
       jointHandles.value?.sync();
-      if (gizmoDirty.value && !objectController.value?.dragging) {
+      if (gizmoDirty.value && !objectController.value?.dragging && !controller.value?.dragging) {
         gizmoDirty.value = false;
         commit();
       }
     };
     vp.start();
+    history.initial(captureScene());
     status.value = "running";
 
     if (import.meta.env.DEV) {
@@ -1086,11 +1111,6 @@ export function usePosing() {
   const exportResults = ref<ExportResult[]>([]);
   const exportError = ref<string | null>(null);
   const exportSize = ref(2048);
-  // Width and height are separate because a reference image is often not
-  // square: a 16:9 crop for a background plate or a tall portrait crop both
-  // come up, and a single slider could not express either.
-  const exportWidth = ref(2048);
-  const exportHeight = ref(2048);
   // Live depth preview: iterate on a composition's depth without exporting.
   const depthPreview = ref(false);
 
@@ -1103,57 +1123,56 @@ export function usePosing() {
   function toggleDepthPreview(): void {
     setDepthPreview(!depthPreview.value);
   }
-  const exportTransparent = ref(false);
+  const exportTransparent = ref(usePreferences().prefs.value.exportTransparencyDefault);
 
   /**
-   * Scene furniture to hide while exporting: the ground grid, the light
-   * gizmo, and any model that is not the one being exported.
+   * Hide everything but the artist's own figures, props, reference images and
+   * the lights: the grid, the light gizmo, joint handles and transform gizmos.
    */
   function helperObjects(): THREE.Object3D[] {
-    const vp = viewport.value;
-    if (!vp) return [];
-    const active = models.value.find((m) => m.config.id === activeModelId.value);
-    const out: THREE.Object3D[] = [];
-    for (const child of vp.scene.children) {
-      if (child.name === "Ground" || child.name === "LightGizmo") {
-        out.push(child);
-      } else if (child.type === "Group" && child !== active?.root) {
-        out.push(child);
-      }
-    }
-    return out;
+    const content = new Set<THREE.Object3D>([
+      ...models.value.map((m) => m.root),
+      ...props.value.map((p) => p.root),
+      ...imagePlanes.value.map((plane) => plane.mesh),
+    ]);
+    return (viewport.value?.scene.children ?? []).filter(
+      (child) => !content.has(child) && !(child instanceof THREE.Light),
+    );
   }
 
   async function runExport(
-    passes = RENDER_PASSES,
+    passes: readonly RenderPass[],
   ): Promise<ExportResult[]> {
     const vp = viewport.value;
-    const active = models.value.find((m) => m.config.id === activeModelId.value);
-    if (!vp || !active) {
-      exportError.value = "Add and select a model before exporting.";
+    if (!vp || (models.value.length === 0 && props.value.length === 0)) {
+      exportError.value = "Add a figure or prop before exporting.";
       return [];
     }
 
     exporting.value = true;
     exportError.value = null;
     try {
+      // Same shape as the view, so nothing is stretched or cropped; the chosen
+      // size is the longer side.
+      const { aspect } = vp.camera;
+      const size = exportSize.value;
       const results = exportPasses(
         {
           renderer: vp.renderer,
           scene: vp.scene,
           camera: vp.camera,
-          skeleton: active.skeleton,
+          skeletons: models.value.filter((m) => !isHidden(m.root)).map((m) => m.skeleton),
           helpers: helperObjects(),
         },
         {
           passes,
           options: {
-            width: exportWidth.value,
-            height: exportHeight.value,
+            width: aspect >= 1 ? size : Math.round(size * aspect),
+            height: aspect >= 1 ? Math.round(size / aspect) : size,
             transparent: exportTransparent.value,
             hideHelpers: true,
           },
-          name: active.config.id,
+          name: sceneName.value,
         },
       );
       exportResults.value = results;
@@ -1167,7 +1186,7 @@ export function usePosing() {
   }
 
   function exportObjNow(): ReturnType<typeof exportModelObj> | null {
-    const active = models.value.find((m) => m.config.id === activeModelId.value);
+    const active = models.value.find((m) => m.instanceId === activeModelId.value);
     if (!active) {
       exportError.value = "Add and select a model before exporting.";
       return null;
@@ -1294,7 +1313,7 @@ export function usePosing() {
 
   /** Fetch one vendor pose and apply it to the active model. */
   async function applyVendorPose(summary: VendorPoseSummary): Promise<boolean> {
-    const active = models.value.find((m) => m.config.id === activeModelId.value);
+    const active = models.value.find((m) => m.instanceId === activeModelId.value);
     if (!active) {
       poseError.value = "Add and select a model first.";
       return false;
@@ -1310,6 +1329,7 @@ export function usePosing() {
         return false;
       }
       // Library poses store absolute rotations.
+      endClip();
       active.skeleton.applyPose(active.skeleton.fromAbsolute(pose.bones));
       appliedPoseId.value = pose.id;
       poseError.value = null;
@@ -1349,7 +1369,7 @@ export function usePosing() {
    * nothing happened.
    */
   function applyPose(pose: Pose): boolean {
-    const active = models.value.find((m) => m.config.id === activeModelId.value);
+    const active = models.value.find((m) => m.instanceId === activeModelId.value);
     if (!active) {
       poseError.value = "Add and select a model first.";
       return false;
@@ -1368,6 +1388,7 @@ export function usePosing() {
 
     // In Place drops the root offset so a seated or kneeling pose does not
     // teleport a figure the artist has already positioned.
+    endClip();
     active.skeleton.applyPose(pose.bones, inPlace.value ? undefined : pose.rootOffset);
     appliedPoseId.value = pose.id;
     lastPose.value = pose;
@@ -1424,20 +1445,44 @@ export function usePosing() {
   function applyFrame(frame: {
     rotations: Record<string, [number, number, number, number]>;
   }): void {
-    const active = models.value.find((m) => m.config.id === activeModelId.value);
+    const active = models.value.find((m) => m.instanceId === activeModelId.value);
     if (!active) return;
     const { skeleton } = active;
     skeleton.applyPose(clipReference ? skeleton.fromReference(frame.rotations, clipReference) : frame.rotations);
     skeleton.groundToRest();
   }
 
+  // The pose to go back to when a motion is removed rather than kept.
+  let poseBeforeClip: { skeleton: PosableSkeleton; pose: ReturnType<PosableSkeleton["getPose"]> } | null = null;
+
+  /** Let go of the motion, leaving the figure on its current frame. */
+  function endClip(): void {
+    clipPlayer.pause();
+    playing.value = false;
+    activeClipId.value = null;
+    poseBeforeClip = null;
+  }
+
+  /** End a motion: keep the current frame as the pose, or go back to the one before it. */
+  function closeClip(keepFrame: boolean): void {
+    if (!keepFrame && poseBeforeClip) poseBeforeClip.skeleton.applyPose(poseBeforeClip.pose);
+    endClip();
+    commit();
+  }
+
   async function selectClip(id: string): Promise<boolean> {
     clipError.value = null;
+    const skeleton = activeSkeleton();
+    if (!skeleton) {
+      clipError.value = "Add and select a figure first.";
+      return false;
+    }
     const ok = await clipPlayer.load(id);
     if (!ok) {
       clipError.value = `Could not load clip ${id}.`;
       return false;
     }
+    if (poseBeforeClip?.skeleton !== skeleton) poseBeforeClip = { skeleton, pose: skeleton.getPose() };
     activeClipId.value = id;
     clipDuration.value = clipPlayer.duration;
     clipTime.value = 0;
@@ -1510,7 +1555,7 @@ export function usePosing() {
       vp.scene.add(root);
 
       const placed: PlacedProp = {
-        id: `${config.id}_${props.value.length}`,
+        id: nextInstanceId(config.id),
         config,
         root,
         attach: null,
@@ -1525,6 +1570,9 @@ export function usePosing() {
     }
   }
 
+  // Imported files cannot be fetched again, so undo restores them from here.
+  const importedProps = new Map<string, { config: PropConfig; root: THREE.Object3D }>();
+
   /** Add a prop from a user-supplied OBJ or GLB file. */
   async function addPropFromFile(file: File): Promise<void> {
     const vp = viewport.value;
@@ -1537,9 +1585,9 @@ export function usePosing() {
       vp.scene.add(root);
 
       const placed: PlacedProp = {
-        id: `imported_${props.value.length}`,
+        id: nextInstanceId("imported"),
         config: {
-          id: file.name,
+          id: `imported:${file.name}:${Date.now()}`,
           name: file.name,
           family: "imported",
           tags: ["imported"],
@@ -1548,6 +1596,7 @@ export function usePosing() {
         root,
         attach: null,
       };
+      importedProps.set(placed.config.id, { config: placed.config, root: root.clone(true) });
       props.value = [...props.value, placed];
       selectedPropId.value = placed.id;
       commit();
@@ -1639,11 +1688,11 @@ export function usePosing() {
       // Fan new props out so several do not stack inside one another.
       root.position.x = props.value.length * 0.9;
       centreOnOrigin(root);
-      snapToFloor(root);
+      if (usePreferences().prefs.value.snapPropsByDefault) snapToFloor(root);
       vp.scene.add(root);
 
       const placed: PlacedProp = {
-        id: `${entry.id}_${props.value.length}`,
+        id: nextInstanceId(entry.id),
         config: {
           id: entry.id,
           name: entry.name.trim(),
@@ -1672,6 +1721,7 @@ export function usePosing() {
     if (!detachPropFromBone(placed.root)) vp.scene.remove(placed.root);
     if (attachModeFor.value === id) stopAttachMode();
     props.value = props.value.filter((p) => p.id !== id);
+    anchors.value = anchors.value.filter((a) => a.target.kind !== "prop" || a.target.id !== id);
     if (selectedPropId.value === id) selectedPropId.value = null;
     commit();
   }
@@ -1679,7 +1729,9 @@ export function usePosing() {
   /** Re-drop a prop onto the floor after it has been moved. */
   function dropPropToFloor(id: string): void {
     const placed = props.value.find((p) => p.id === id);
-    if (placed) snapToFloor(placed.root);
+    if (!placed) return;
+    snapToFloor(placed.root);
+    commit();
   }
 
   // ------------------------------------------ attach a prop to a joint
@@ -1724,9 +1776,9 @@ export function usePosing() {
    */
   function toggleAttachToJoint(id: string): boolean {
     const placed = props.value.find((p) => p.id === id);
-    const skeleton = activeSkeleton();
     if (!placed) return false;
-    if (!skeleton) {
+    if (!activeSkeleton() && models.value.length > 0) setActive(models.value[0].instanceId);
+    if (!activeSkeleton()) {
       attachError.value = "Add and select a model first.";
       return false;
     }
@@ -1738,7 +1790,7 @@ export function usePosing() {
       viewport.value?.scene.add(placed.root);
       stopAttachMode();
       attachError.value = null;
-      attachStatus.value = `Detached ${placed.config.name} from ${placed.root.userData.lastAttachBone ?? "the joint"}`;
+      attachStatus.value = `${placed.config.name} detached`;
       commit();
       return true;
     }
@@ -1748,7 +1800,7 @@ export function usePosing() {
     placed.root.userData.lastAttachBone = "";
     attachModeFor.value = id;
     attachError.value = null;
-    attachStatus.value = `Pick a joint for ${placed.config.name}`;
+    attachStatus.value = `Click a joint for the ${placed.config.name}. Esc cancels.`;
     refreshHandles();
     // The prop gizmo would fight the joint click for the pointer.
     objectController.value?.detach();
@@ -1784,12 +1836,13 @@ export function usePosing() {
     // A prop already riding one bone must leave it first, or a re-attach would
     // nest a bone inside a bone. Harmless when it is a plain scene child.
     detachPropFromBone(placed.root);
-    placed.attach = attachPropToBone(placed.root, bone);
+    // Record the contract joint name: saved scenes look the joint up by it.
+    placed.attach = { ...attachPropToBone(placed.root, bone), bone: boneName };
     triggerRef(props);
     placed.root.userData.lastAttachBone = boneName;
     attachModeFor.value = null;
     attachError.value = null;
-    attachStatus.value = `${placed.config.name} attached to ${boneName}`;
+    attachStatus.value = `${placed.config.name} attached to ${jointLabel(boneName).toLowerCase()}`;
     refreshHandles();
     commit();
     return true;
@@ -1866,18 +1919,18 @@ export function usePosing() {
   function duplicateSelectedObject(): void {
     const vp = viewport.value;
     const found = findSelectedObject(selectedObjectId.value);
-    if (!vp || !found) return;
+    if (!vp || !found || !objectController.value) return;
 
     if (found.prop) {
-      const clone = found.prop.root.clone(true);
-      clone.position.x += duplicateOffset(found.prop.root);
+      const clone = objectController.value.duplicateObject(found.prop.root, duplicateOffset(found.prop.root));
       vp.scene.add(clone);
       props.value = [
         ...props.value,
         {
-          id: `${found.prop.config.id}_${props.value.length}`,
+          id: nextInstanceId(found.prop.config.id),
           config: found.prop.config,
           root: clone,
+          attach: null,
         },
       ];
       commit();
@@ -1886,9 +1939,17 @@ export function usePosing() {
 
     if (!found.model) return;
     const source = found.model;
-    const cloneRoot = objectController.value
-      ? objectController.value.duplicateObject(source.root, duplicateOffset(source.root))
-      : source.root.clone(true);
+    const pose = source.skeleton.getPose();
+    const offset = duplicateOffset(source.root);
+    // Copied at rest, because a new skeleton takes the pose it is given as its
+    // rest pose, and without held props, which would come along as loose meshes.
+    const held = props.value.flatMap(({ root }) =>
+      root.parent && source.skeleton.root.getObjectById(root.id) ? [{ root, parent: root.parent }] : []);
+    for (const { root } of held) root.removeFromParent();
+    source.skeleton.resetPose();
+    const cloneRoot = objectController.value.duplicateObject(source.root, offset);
+    source.skeleton.applyPose(pose);
+    for (const { root, parent } of held) parent.add(root);
     vp.scene.add(cloneRoot);
 
     const skeleton = new PosableSkeleton(cloneRoot, source.config, {
@@ -1896,14 +1957,14 @@ export function usePosing() {
       bindHands: true,
     });
     // Copy the pose so the duplicate is visibly a second *posed* instance.
-    skeleton.applyPose(source.skeleton.getPose(), 0);
+    skeleton.applyPose(pose);
     models.value = [
       ...models.value,
       {
         config: source.config,
         skeleton,
         root: cloneRoot,
-        instanceId: nextModelInstanceId(source.config.id),
+        instanceId: nextInstanceId(source.config.id),
       },
     ];
     commit();
@@ -1928,7 +1989,7 @@ export function usePosing() {
     offset = 0.6,
   ): boolean {
     const placed = props.value.find((p) => p.id === propId);
-    const active = models.value.find((m) => m.config.id === activeModelId.value);
+    const active = models.value.find((m) => m.instanceId === activeModelId.value);
     if (!placed || !active) return false;
 
     const anchor = active.skeleton.getWorldPosition(boneName, new THREE.Vector3());
@@ -1942,6 +2003,7 @@ export function usePosing() {
     placed.root.rotation.y = Math.PI / 2;
     placed.root.updateMatrixWorld(true);
     snapToFloor(placed.root);
+    commit();
     return true;
   }
 
@@ -1991,6 +2053,8 @@ export function usePosing() {
   // -------------------------------------------------------------- scenes
 
   const sceneName = ref("Untitled");
+  /** True while the scene matches what was last saved or opened. */
+  const sceneSaved = ref(false);
   const savedScenes = ref<SceneSummary[]>([]);
   const canUndo = ref(false);
   const canRedo = ref(false);
@@ -2022,7 +2086,7 @@ export function usePosing() {
         state: readObjectState(m.root),
       })),
       props: props.value.map((p) => ({
-        id: p.config.procedural ?? null,
+        id: findProp(p.config.id) || importedProps.has(p.config.id) ? p.config.id : null,
         name: p.config.name,
         transform: {
           position: [p.root.position.x, p.root.position.y, p.root.position.z],
@@ -2060,6 +2124,7 @@ export function usePosing() {
   /** Record the current state so the change can be undone. Call AFTER a change. */
   function commit(): void {
     history.push(captureScene());
+    sceneSaved.value = false;
     canUndo.value = history.canUndo;
     canRedo.value = history.canRedo;
   }
@@ -2067,7 +2132,8 @@ export function usePosing() {
   function undo(): void {
     const state = history.undo();
     if (!state) return;
-    void applyScene(state);
+    void applyScene(state, true);
+    sceneSaved.value = false;
     canUndo.value = history.canUndo;
     canRedo.value = history.canRedo;
   }
@@ -2075,23 +2141,48 @@ export function usePosing() {
   function redo(): void {
     const state = history.redo();
     if (!state) return;
-    void applyScene(state);
+    void applyScene(state, true);
     canUndo.value = history.canUndo;
     canRedo.value = history.canRedo;
   }
 
-  /** Rebuild the scene from data. Models load asynchronously. */
-  async function applyScene(state: SceneState): Promise<void> {
+  // Rebuilds load files, so two quick undos must queue rather than interleave.
+  let rebuilding: Promise<void> = Promise.resolve();
+
+  /**
+   * Rebuild the scene from data. `restoring` (undo and redo) reuses the live
+   * figures and props, and leaves the camera, light and reference images alone
+   * because history does not record changes to those.
+   */
+  function applyScene(state: SceneState, restoring = false): Promise<void> {
+    rebuilding = rebuilding.catch(() => undefined).then(() => rebuildScene(state, restoring));
+    return rebuilding;
+  }
+
+  /** Remove and return the first live object made from this catalogue id. */
+  function takeLive<T extends { config: { id: string } }>(pool: T[], id: string | null): T | undefined {
+    const index = pool.findIndex((item) => item.config.id === id);
+    return index < 0 ? undefined : pool.splice(index, 1)[0];
+  }
+
+  async function rebuildScene(state: SceneState, restoring: boolean): Promise<void> {
     const vp = viewport.value;
     if (!vp) return;
     sceneError.value = null;
+    endClip();
+    const liveModels = restoring ? [...models.value] : [];
+    const liveProps = restoring ? [...props.value] : [];
+    const selectedIndex = Math.max(0, models.value.findIndex((m) => m.instanceId === activeModelId.value));
 
     for (const m of models.value) vp.scene.remove(m.root);
-    for (const p of props.value) vp.scene.remove(p.root);
-    for (const plane of imagePlanes.value) vp.scene.remove(plane.mesh);
+    // An attached prop hangs from a bone, not from the scene.
+    for (const p of props.value) p.root.removeFromParent();
     models.value = [];
     props.value = [];
-    imagePlanes.value = [];
+    if (!restoring) {
+      for (const plane of imagePlanes.value) vp.scene.remove(plane.mesh);
+      imagePlanes.value = [];
+    }
     selectedPropId.value = null;
     selectObject(null);
     touchObjectState();
@@ -2100,13 +2191,14 @@ export function usePosing() {
     const missing: string[] = [];
 
     for (const spec of state.models) {
-      const config = findModel(spec.id);
+      const config = findModel(spec.id) ?? uploadedConfigs.get(spec.id);
       if (!config) {
         missing.push(spec.id);
         continue;
       }
       try {
-        const built = await loadModel(config, { renderer: vp.renderer });
+        const live = takeLive(liveModels, spec.id);
+        const built = live ?? (await loadModel(config, { renderer: vp.renderer }));
         built.root.position.fromArray(spec.transform.position);
         built.root.quaternion.fromArray(spec.transform.rotation);
         built.root.scale.fromArray(spec.transform.scale);
@@ -2114,11 +2206,9 @@ export function usePosing() {
 
         // Show/Lock/Colour restore before the skeleton binds so a hidden
         // figure is never briefly rendered at full opacity on load.
-        if (spec.state?.hidden) setHidden(built.root, true);
-        if (spec.state?.locked) setLocked(built.root, true);
-        if (spec.state?.color) setObjectColor(built.root, spec.state.color);
+        restoreObjectState(built.root, spec.state);
 
-        const skeleton = new PosableSkeleton(built.root, config, {
+        const skeleton = live?.skeleton ?? new PosableSkeleton(built.root, config, {
           requireHands: false,
           bindHands: true,
         });
@@ -2130,7 +2220,7 @@ export function usePosing() {
             config,
             skeleton,
             root: built.root,
-            instanceId: nextModelInstanceId(config.id),
+            instanceId: live?.instanceId ?? nextInstanceId(config.id),
           },
         ];
       } catch (err) {
@@ -2141,14 +2231,18 @@ export function usePosing() {
     }
 
     for (const spec of state.props) {
-      const config = spec.id ? findProp(spec.id) : undefined;
+      const imported = spec.id ? importedProps.get(spec.id) : undefined;
+      const config = spec.id ? findProp(spec.id) ?? imported?.config : undefined;
       if (!config) {
         missing.push(spec.id ?? spec.name ?? "prop");
         continue;
       }
+      const live = takeLive(liveProps, config.id);
       let root: THREE.Object3D;
       try {
-        if (config.procedural) root = buildProp(config.procedural);
+        if (live) root = live.root;
+        else if (imported) root = imported.root.clone(true);
+        else if (config.procedural) root = buildProp(config.procedural);
         else if (config.path) {
           const { loadModelFromURL } = await import("../models/ModelLoader");
           root = flattenLibraryProp((await loadModelFromURL(config.path, { renderer: vp.renderer })).root);
@@ -2163,12 +2257,10 @@ export function usePosing() {
       root.position.fromArray(spec.transform.position);
       root.quaternion.fromArray(spec.transform.rotation);
       root.scale.fromArray(spec.transform.scale);
-      if (spec.state?.hidden) setHidden(root, true);
-      if (spec.state?.locked) setLocked(root, true);
-      if (spec.state?.color) setObjectColor(root, spec.state.color);
+      restoreObjectState(root, spec.state);
       vp.scene.add(root);
       const placedProp: PlacedProp = {
-        id: `${config.id}_${props.value.length}`,
+        id: live?.id ?? nextInstanceId(config.id),
         config,
         root,
         attach: null,
@@ -2192,18 +2284,21 @@ export function usePosing() {
       props.value = [...props.value, placedProp];
     }
 
-    vp.camera.position.fromArray(state.camera.position);
-    vp.controls.target.fromArray(state.camera.target);
-    vp.environment.setFov(state.camera.fov);
-    vp.controls.update();
-
-    vp.environment.setLight(state.light);
-    vp.environment.setGrid(state.grid);
+    if (!restoring) {
+      vp.camera.position.fromArray(state.camera.position);
+      vp.controls.target.fromArray(state.camera.target);
+      vp.environment.setFov(state.camera.fov);
+      vp.controls.update();
+      vp.environment.setLight(state.light);
+      vp.environment.setGrid(state.grid);
+    }
     fov.value = vp.environment.getFov();
     light.value = vp.environment.getLight();
     grid.value = vp.environment.getGrid();
 
-    if (models.value.length > 0) setActive(models.value[0].config.id);
+    const selected = models.value[selectedIndex] ?? models.value[0];
+    setActive(selected?.instanceId ?? null);
+    if (selected) selectObject(selected.instanceId);
 
     if (missing.length > 0) {
       sceneError.value =
@@ -2211,6 +2306,14 @@ export function usePosing() {
         missing.slice(0, 3).join(", ") +
         (missing.length > 3 ? ", ..." : "");
     }
+  }
+
+  /** Set Show, Lock and Colour exactly, clearing any flag the state lacks. */
+  function restoreObjectState(root: THREE.Object3D, state: ObjectState | undefined): void {
+    if (isHidden(root) !== !!state?.hidden) setHidden(root, !!state?.hidden);
+    setLocked(root, !!state?.locked);
+    if (state?.color) setObjectColor(root, state.color);
+    else clearObjectColor(root);
   }
 
   const vendorSceneIndex = shallowRef<readonly VendorSceneSummary[]>([]);
@@ -2275,6 +2378,7 @@ export function usePosing() {
   function saveCurrentScene(): boolean {
     const ok = saveScene(captureScene());
     if (!ok) sceneError.value = "Could not save the scene (storage unavailable).";
+    sceneSaved.value = ok;
     refreshSavedScenes();
     return ok;
   }
@@ -2287,6 +2391,7 @@ export function usePosing() {
     }
     await applyScene(state);
     history.initial(captureScene());
+    sceneSaved.value = true;
     canUndo.value = false;
     canRedo.value = false;
   }
@@ -2334,63 +2439,10 @@ export function usePosing() {
     isFavorite,
     toggleFavorite,
     set: setPref,
-    completeOnboarding,
-    restartOnboarding,
   } = usePreferences();
 
   const settingsOpen = ref(false);
   const showFavoritesOnly = ref(prefs.value.showFavoritesOnly);
-  const tourStep = ref<number | null>(prefs.value.onboardingDone ? null : 0);
-
-  const TOUR: readonly { title: string; body: string; target?: string }[] = [
-    {
-      title: "Welcome to Poseify",
-      body: "Pick a model on the left, click a joint in the viewport to select it, then drag the ring to rotate.",
-    },
-    {
-      title: "FK and IK",
-      body: "FK rotates a single joint. Switch to IK and drag a hand or foot to solve the whole chain.",
-      target: "mode",
-    },
-    {
-      title: "Poses and clips",
-      body: "Apply a pose, or scrub a CMU motion clip and freeze any frame as a static pose.",
-      target: "poses",
-    },
-    {
-      title: "Export",
-      body: "Render Regular, OpenPose, Depth, Canny and Normals passes, or export the posed figure as OBJ.",
-      target: "export",
-    },
-  ];
-
-  function nextTourStep(): void {
-    if (tourStep.value === null) return;
-    if (tourStep.value >= TOUR.length - 1) {
-      tourStep.value = null;
-      completeOnboarding();
-    } else {
-      tourStep.value += 1;
-    }
-  }
-
-  function prevTourStep(): void {
-    if (tourStep.value === null || tourStep.value <= 0) return;
-    tourStep.value -= 1;
-  }
-
-  function skipTour(): void {
-    tourStep.value = null;
-    completeOnboarding();
-  }
-
-  function replayTour(): void {
-    // tourStep is its own ref, so clearing the preference alone would not
-    // reopen the tour.
-    restartOnboarding();
-    tourStep.value = 0;
-    settingsOpen.value = false;
-  }
 
   function toggleFavoritesFilter(): void {
     showFavoritesOnly.value = !showFavoritesOnly.value;
@@ -2402,7 +2454,10 @@ export function usePosing() {
   }
 
   function deleteSelection(): void {
-    // A selected prop wins over the active model; both are optional.
+    if (selectedObjectId.value) {
+      deleteSelectedObject();
+      return;
+    }
     if (selectedPropId.value) {
       removeProp(selectedPropId.value);
       return;
@@ -2536,7 +2591,7 @@ export function usePosing() {
     dispose,
     attachModel,
     setActive,
-    activateModelWithPose,
+    swapSelectedModel,
     selectBone,
     selectObject,
     setObjectGizmoMode,
@@ -2571,7 +2626,6 @@ export function usePosing() {
     rotateGroup,
     anchorDraftBone,
     anchorDraftTarget,
-    anchorDraftOffset,
     anchorError,
     createAnchor,
     deleteAnchor,
@@ -2589,13 +2643,10 @@ export function usePosing() {
     loadThumbnails,
     frameScene,
     modelDebug,
-    RENDER_PASSES,
     exporting,
     exportResults,
     exportError,
     exportSize,
-    exportWidth,
-    exportHeight,
     depthPreview,
     setDepthPreview,
     toggleDepthPreview,
@@ -2633,6 +2684,7 @@ export function usePosing() {
     visibleClips,
     loadClips,
     selectClip,
+    closeClip,
     togglePlayback,
     stopPlayback,
     seekClip,
@@ -2659,6 +2711,7 @@ export function usePosing() {
     setImagePlaneOpacity,
     propBounds,
     sceneName,
+    sceneSaved,
     savedScenes,
     canUndo,
     canRedo,
@@ -2692,14 +2745,6 @@ export function usePosing() {
     settingsOpen,
     openSettings,
     setPref,
-    tourStep,
-    tour: TOUR,
-    nextTourStep,
-    prevTourStep,
-    skipTour,
-    completeOnboarding,
-    restartOnboarding,
-    replayTour,
   };
 }
 

@@ -11,13 +11,17 @@ import {
   RENDER_PASSES,
   createDepthMaterial,
   createNormalMaterial,
+  depthRange,
   hideAll,
   type ExportOptions,
   type RenderPass,
 } from "./RenderPasses";
 import {
+  COCO18,
   COCO18_LIMBS,
   HAND_LIMBS,
+  JOINT_COLOR_ORDER,
+  OPENPOSE_COLORS,
   extractCoco18,
   type Keypoint2D,
 } from "./OpenPose";
@@ -27,7 +31,8 @@ export interface ExportTarget {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.Camera;
-  skeleton: PosableSkeleton;
+  /** Every visible figure; OpenPose draws one stick figure for each. */
+  skeletons: PosableSkeleton[];
   // Grid, gizmo and other scene furniture to hide during export.
   helpers: THREE.Object3D[];
 }
@@ -62,15 +67,19 @@ export function drawOpenPose2D(
   height: number,
   transparent = false,
   includeHands = false,
+  /** Draw over what is there, for the second figure onwards. */
+  append = false,
 ): void {
-  canvas.width = width;
-  canvas.height = height;
+  if (!append) {
+    canvas.width = width;
+    canvas.height = height;
+  }
 
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  ctx.clearRect(0, 0, width, height);
-  if (!transparent) {
+  if (!append) ctx.clearRect(0, 0, width, height);
+  if (!append && !transparent) {
     ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, width, height);
   }
@@ -79,25 +88,27 @@ export function drawOpenPose2D(
 
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.strokeStyle = "#00e5ff";
-  ctx.lineWidth = Math.max(2, Math.round(width / 340));
-  ctx.beginPath();
-  for (const [a, b] of COCO18_LIMBS) {
+  const longest = Math.max(width, height);
+  ctx.lineWidth = Math.max(2, Math.round(longest / 64));
+  COCO18_LIMBS.forEach(([a, b], limb) => {
     const from = keypoints[a];
     const to = keypoints[b];
-    if (!from || !to) continue;
+    if (!from || !to) return;
     const [x1, y1] = px(from);
     const [x2, y2] = px(to);
+    // ControlNet draws lines at 60% so the joints stand out on them.
+    ctx.strokeStyle = `rgb(${OPENPOSE_COLORS[limb].map((v) => Math.round(v * 0.6)).join(",")})`;
+    ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
-  }
-  ctx.stroke();
+    ctx.stroke();
+  });
 
   // Fingers are drawn thinner and in a second colour so a with-hands image is
   // distinguishable from a body-only one at a glance, not just by count.
   if (includeHands) {
     ctx.strokeStyle = "#ffd166";
-    ctx.lineWidth = Math.max(1, Math.round(width / 900));
+    ctx.lineWidth = Math.max(1, Math.round(longest / 400));
     ctx.beginPath();
     for (const [a, b] of HAND_LIMBS) {
       const from = keypoints[a];
@@ -111,14 +122,16 @@ export function drawOpenPose2D(
     ctx.stroke();
   }
 
-  const radius = Math.max(3, Math.round(width / 300));
-  ctx.fillStyle = "#ff2d55";
-  for (const k of keypoints) {
+  const radius = Math.max(2, Math.round(longest / 128));
+  keypoints.forEach((k, i) => {
     const [x, y] = px(k);
+    const joint = JOINT_COLOR_ORDER.indexOf(COCO18[i]);
+    // Finger joints come after the body's and are small, so they stay apart.
+    ctx.fillStyle = joint < 0 ? "rgb(0,0,255)" : `rgb(${OPENPOSE_COLORS[joint].join(",")})`;
     ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.arc(x, y, joint < 0 ? Math.max(1, Math.round(radius / 3)) : radius, 0, Math.PI * 2);
     ctx.fill();
-  }
+  });
 }
 
 function renderOpenPose(
@@ -128,15 +141,15 @@ function renderOpenPose(
   transparent: boolean,
   includeHands = false,
 ): string {
-  const keypoints = extractCoco18(target.skeleton, target.camera, {
-    includeHands,
-  });
   // The renderer's canvas already has a WebGL context, and a canvas can only
   // ever have one context type, so getContext("2d") on it returns null and
   // nothing would be drawn. The stick figure is therefore painted on its own
   // 2D canvas and read back directly.
   const canvas = document.createElement("canvas");
-  drawOpenPose2D(canvas, keypoints, width, height, transparent, includeHands);
+  target.skeletons.forEach((skeleton, index) => {
+    const keypoints = extractCoco18(skeleton, target.camera, { includeHands });
+    drawOpenPose2D(canvas, keypoints, width, height, transparent, includeHands, index > 0);
+  });
   return canvas.toDataURL("image/png");
 }
 
@@ -167,7 +180,7 @@ export function renderPass(
   renderer.setSize(width, height, false);
 
   // A transparent export needs a null background, not a black one.
-  scene.background = transparent ? null : new THREE.Color(0x14161a);
+  scene.background = transparent ? null : new THREE.Color(0x161617);
   renderer.setClearAlpha(transparent ? 0 : 1);
 
   let canny: CannyPass | null = null;
@@ -185,7 +198,8 @@ export function renderPass(
         scene.overrideMaterial = overrideMaterial;
         break;
       case "depth":
-        overrideMaterial = createDepthMaterial(camera);
+        overrideMaterial = createDepthMaterial(depthRange(scene, camera));
+        if (!transparent) scene.background = new THREE.Color(0x000000);
         scene.overrideMaterial = overrideMaterial;
         break;
       case "canny":

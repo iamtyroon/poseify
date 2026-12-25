@@ -17,8 +17,8 @@ export interface ObjExportOptions {
 function accumulateSkinMatrix(
   target: THREE.Matrix4,
   skeleton: THREE.Skeleton,
-  skinIndex: THREE.BufferAttribute,
-  skinWeight: THREE.BufferAttribute,
+  skinIndex: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
+  skinWeight: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
   vertex: number,
   bindMatrix: THREE.Matrix4,
   bindMatrixInverse: THREE.Matrix4,

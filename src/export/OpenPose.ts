@@ -77,8 +77,9 @@ export const COCO18_SOURCE: Readonly<Record<Coco18Name, string>> = {
   RightEye: "Head",
   LeftEar: "Head",
   RightEar: "Head",
-  LeftShoulder: "LeftShoulder",
-  RightShoulder: "RightShoulder",
+  // The rig's "Shoulder" bone is the collarbone; the arm starts at the shoulder.
+  LeftShoulder: "LeftArm",
+  RightShoulder: "RightArm",
   LeftElbow: "LeftForeArm",
   RightElbow: "RightForeArm",
   LeftWrist: "LeftHand",
@@ -100,11 +101,11 @@ export const COCO18_SOURCE: Readonly<Record<Coco18Name, string>> = {
 const FACE_OFFSETS: Readonly<
   Partial<Record<Coco18Name, [number, number, number]>>
 > = {
-  Nose: [0, 0.02, 0.16],
-  LeftEye: [0.035, 0.06, 0.14],
-  RightEye: [-0.035, 0.06, 0.14],
-  LeftEar: [0.085, 0.02, 0.02],
-  RightEar: [-0.085, 0.02, 0.02],
+  Nose: [0, 0.06, 0.12],
+  LeftEye: [0.033, 0.095, 0.1],
+  RightEye: [-0.033, 0.095, 0.1],
+  LeftEar: [0.075, 0.075, 0.01],
+  RightEar: [-0.075, 0.075, 0.01],
 };
 
 export interface Keypoint2D {
@@ -120,25 +121,32 @@ export interface Keypoint2D {
   model: THREE.Vector3;
 }
 
-/** The 17 bones of the COCO-18 stick figure, as COCO18 index pairs. */
-export const COCO18_LIMBS: readonly (readonly [number, number])[] = [
-  [1, 2],
-  [1, 5],
-  [2, 3],
-  [3, 4],
-  [5, 6],
-  [5, 7],
-  [7, 9],
-  [6, 8],
-  [8, 10],
-  [5, 11],
-  [11, 12],
-  [6, 12],
-  [11, 13],
-  [13, 15],
-  [12, 14],
-  [14, 16],
-  [17, 1],
+/**
+ * The 17 lines of the stick figure in ControlNet's drawing order, as COCO18
+ * index pairs. Written by name: published lists number the joints differently.
+ */
+const LIMB_NAMES: readonly (readonly [Coco18Name, Coco18Name])[] = [
+  ["Neck", "RightShoulder"], ["Neck", "LeftShoulder"],
+  ["RightShoulder", "RightElbow"], ["RightElbow", "RightWrist"],
+  ["LeftShoulder", "LeftElbow"], ["LeftElbow", "LeftWrist"],
+  ["Neck", "RightHip"], ["RightHip", "RightKnee"], ["RightKnee", "RightAnkle"],
+  ["Neck", "LeftHip"], ["LeftHip", "LeftKnee"], ["LeftKnee", "LeftAnkle"],
+  ["Neck", "Nose"], ["Nose", "RightEye"], ["RightEye", "RightEar"],
+  ["Nose", "LeftEye"], ["LeftEye", "LeftEar"],
+];
+export const COCO18_LIMBS: readonly (readonly [number, number])[] =
+  LIMB_NAMES.map(([a, b]) => [COCO18.indexOf(a), COCO18.indexOf(b)]);
+
+/** ControlNet reads which limb is which from these exact colours, in this order. */
+export const OPENPOSE_COLORS: readonly (readonly [number, number, number])[] = [
+  [255, 0, 0], [255, 85, 0], [255, 170, 0], [255, 255, 0], [170, 255, 0], [85, 255, 0],
+  [0, 255, 0], [0, 255, 85], [0, 255, 170], [0, 255, 255], [0, 170, 255], [0, 85, 255],
+  [0, 0, 255], [85, 0, 255], [170, 0, 255], [255, 0, 255], [255, 0, 170], [255, 0, 85],
+];
+/** The joints in the order their dots take those colours. */
+export const JOINT_COLOR_ORDER: readonly Coco18Name[] = [
+  "Nose", "Neck", "RightShoulder", "RightElbow", "RightWrist", "LeftShoulder", "LeftElbow", "LeftWrist",
+  "RightHip", "RightKnee", "RightAnkle", "LeftHip", "LeftKnee", "LeftAnkle", "RightEye", "LeftEye", "RightEar", "LeftEar",
 ];
 
 export interface Keypoint2DOptions {
@@ -169,7 +177,7 @@ export function extractCoco18(
 
   const headBone = skeleton.getBone("Head");
   const headScale =
-    options.headScale ?? (headBone ? headBone.scale.length() : 1);
+    options.headScale ?? (headBone ? headBone.scale.x : 1);
 
   const world = new THREE.Vector3();
   const ndc = new THREE.Vector3();

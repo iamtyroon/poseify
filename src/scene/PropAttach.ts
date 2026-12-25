@@ -70,7 +70,7 @@ export function attachPropToBone(
  */
 export function detachPropFromBone(propRoot: THREE.Object3D): boolean {
   const parent = propRoot.parent;
-  if (!parent || !(parent as THREE.Object3D).isBone) return false;
+  if (!parent || !(parent as THREE.Bone).isBone) return false;
   propRoot.updateMatrixWorld(true);
 
   // The prop's world matrix is the thing worth keeping. Where it goes next is

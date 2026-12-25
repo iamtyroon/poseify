@@ -158,6 +158,7 @@ function objectTransform(
     position?: unknown;
     rotation?: unknown;
     scale?: unknown;
+    transform?: unknown;
   };
   // v2 nests the transform; v1 kept position/rotation/scale flat on the
   // object. Prefer the nested form and fall back to the flat one, so scenes

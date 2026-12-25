@@ -66,6 +66,31 @@ export class CameraRig {
     return locked;
   }
 
+  /**
+   * Advance the orbit one frame.
+   *
+   * While something else holds the pointer (a limb, a gizmo, the lock) the
+   * leftover glide is thrown away. OrbitControls has no call for that, but an
+   * undamped update() spends it all at once, so do that and put the view back.
+   */
+  step(): void {
+    const { camera, controls } = this;
+    if (controls.enabled) {
+      controls.update();
+      return;
+    }
+    const position = camera.position.clone();
+    const quaternion = camera.quaternion.clone();
+    const target = controls.target.clone();
+    const damping = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = damping;
+    camera.position.copy(position);
+    camera.quaternion.copy(quaternion);
+    controls.target.copy(target);
+  }
+
   toggleLock(): boolean {
     return this.setLocked(!this.locked);
   }

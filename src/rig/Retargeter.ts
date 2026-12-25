@@ -5,7 +5,6 @@ import {
   CORE_BONES,
   FULL_PARENTS,
   HIP_BONE,
-  RIG_PARENTS,
   validateSkeleton,
   type ValidationResult,
 } from "./RigContract";

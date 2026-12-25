@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PosableSkeleton } from "./PosableSkeleton";
+import { IK_CHAINS } from "../rig/RigContract";
 import { pickOnScreen } from "./JointHandles";
 
 export type InteractionMode = "fk" | "ik";
@@ -38,6 +39,9 @@ export class PoseController {
   private skeleton: PosableSkeleton | null = null;
   private pickRadius: number;
   private isDragging = false;
+  private readonly orbit: OrbitControls;
+  // Set while a hand or foot is being pulled in IK mode.
+  private limbDrag: { effector: string; plane: THREE.Plane; orbitWas: boolean } | null = null;
   private readonly pointerDown = new THREE.Vector2();
 
   constructor(
@@ -48,6 +52,7 @@ export class PoseController {
   ) {
     this.domElement = domElement;
     this.camera = camera;
+    this.orbit = orbit;
     this.pickRadius = options.pickRadius ?? DEFAULT_PICK_RADIUS;
 
     this.gizmo = new TransformControls(camera, domElement);
@@ -57,23 +62,35 @@ export class PoseController {
     this.gizmoHelper = this.gizmo.getHelper();
     this.gizmoHelper.visible = false;
 
+    let orbitWas = true;
     this.gizmo.addEventListener("dragging-changed", (event) => {
       const dragging = (event as unknown as { value: boolean }).value;
       this.isDragging = dragging;
-      orbit.enabled = !dragging;
+      // Restore rather than enable, or a drag would undo Lock camera.
+      if (dragging) orbitWas = orbit.enabled;
+      orbit.enabled = !dragging && orbitWas;
     });
     this.gizmo.addEventListener("objectChange", () => {
       const name = this.skeleton?.selected;
-      if (name) this.onPoseChange?.(name);
+      if (!name) return;
+      this.skeleton?.recordBone(name);
+      this.onPoseChange?.(name);
     });
 
     this.domElement.addEventListener("pointerdown", this.handlePointerDown);
+    this.domElement.addEventListener("pointermove", this.handlePointerMove);
     this.domElement.addEventListener("pointerup", this.handlePointerUp);
+    this.domElement.addEventListener("pointercancel", this.endLimbDrag);
   }
 
   /** The object that must be added to the scene for the gizmo to render. */
   get helper(): THREE.Object3D {
     return this.gizmoHelper;
+  }
+
+  /** True while a joint ring or a limb is being dragged. */
+  get dragging(): boolean {
+    return this.isDragging || this.limbDrag !== null;
   }
 
   get attachedSkeleton(): PosableSkeleton | null {
@@ -85,6 +102,7 @@ export class PoseController {
     this.skeleton = skeleton;
     this.detachGizmo();
     skeleton?.selectBone(null);
+    skeleton?.setIKEnabled(this.mode === "ik");
     this.onSelect?.(null);
   }
 
@@ -132,9 +150,35 @@ export class PoseController {
 
   private handlePointerDown = (e: PointerEvent): void => {
     this.pointerDown.set(e.clientX, e.clientY);
+    if (this.mode === "ik" && e.button === 0) this.startLimbDrag(e);
+  };
+
+  /** Pull a hand or foot across the plane that faces the camera through it. */
+  private startLimbDrag(e: PointerEvent): void {
+    const effector = this.pickBone(e, Object.keys(IK_CHAINS));
+    const position = effector && this.skeleton?.getWorldPosition(effector);
+    if (!effector || !position) return;
+    const facing = this.camera.getWorldDirection(new THREE.Vector3());
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(facing, position);
+    this.limbDrag = { effector, plane, orbitWas: this.orbit.enabled };
+    this.orbit.enabled = false;
+  }
+
+  private handlePointerMove = (e: PointerEvent): void => {
+    if (!this.limbDrag) return;
+    this.aimRay(e);
+    const goal = this.raycaster.ray.intersectPlane(this.limbDrag.plane, new THREE.Vector3());
+    if (goal && this.moveEffector(this.limbDrag.effector, goal)) this.onPoseChange?.(this.limbDrag.effector);
+  };
+
+  private endLimbDrag = (): void => {
+    if (!this.limbDrag) return;
+    this.orbit.enabled = this.limbDrag.orbitWas;
+    this.limbDrag = null;
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
+    this.endLimbDrag();
     // Ignore interactions that were really gizmo drags or camera orbit drags.
     if (this.isDragging) return;
     if (this.pointerDown.distanceTo(new THREE.Vector2(e.clientX, e.clientY)) > 4) {
@@ -155,17 +199,21 @@ export class PoseController {
    */
   onViewportClick: ((event: PointerEvent) => boolean | void) | null = null;
 
-  /** Nearest contract bone to the pointer ray, or null. */
-  pickBone(e: PointerEvent): string | null {
-    if (!this.skeleton) return null;
+  private aimRay(e: PointerEvent): void {
     const rect = this.domElement.getBoundingClientRect();
     this.pointer.set(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
       -((e.clientY - rect.top) / rect.height) * 2 + 1,
     );
     this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
+  /** Nearest contract bone to the pointer ray, or null. */
+  pickBone(e: PointerEvent, among?: readonly string[]): string | null {
+    if (!this.skeleton) return null;
+    this.aimRay(e);
     const skeleton = this.skeleton;
-    const targets = skeleton.getBoneNames().flatMap((name) => {
+    const targets = (among ?? skeleton.getBoneNames()).flatMap((name) => {
       const bone = skeleton.getBone(name);
       return bone ? [{ name, position: bone.getWorldPosition(new THREE.Vector3()), radius: 0 }] : [];
     });
@@ -176,7 +224,9 @@ export class PoseController {
 
   dispose(): void {
     this.domElement.removeEventListener("pointerdown", this.handlePointerDown);
+    this.domElement.removeEventListener("pointermove", this.handlePointerMove);
     this.domElement.removeEventListener("pointerup", this.handlePointerUp);
+    this.domElement.removeEventListener("pointercancel", this.endLimbDrag);
     this.gizmo.detach();
     // three 0.169: TransformControls extends Controls, not Object3D, so its own
     // dispose() calls a missing this.traverse. The helper is the Object3D that

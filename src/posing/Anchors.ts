@@ -1,19 +1,23 @@
-// Anchors: pin one bone's world transform to another bone or a prop.
+// Pins: hold a hand or foot to another joint or a prop.
 //
-// This is how an artist pins both hands to a prop without solving either chain.
-// Anchors are the risky part of Phase 6: a naive implementation either hangs on
-// a cycle or oscillates, and both look like a frozen tab rather than a bug.
-//
-// Two rules make it safe:
+// The limb bends to keep the hand or foot at the same spot on its target, so a
+// hand stays on a hip or a sword while the rest of the figure is posed.
 //
 //   1. Cycles are rejected at *creation* time, with a message. A cycle found
 //      later, during the per-frame pass, is already inside the hot loop.
-//   2. The pass runs after IK and before the skeleton update, and it walks each
-//      anchor chain in dependency order, so a chain always resolves in one
-//      sweep.
+//   2. The pass walks pins in dependency order, so a chain of them resolves in
+//      one sweep.
 
 import * as THREE from "three";
-import type { PoseData } from "../posing/PosableSkeleton";
+import { IK_CHAINS } from "../rig/RigContract";
+import { jointLabel } from "./jointLabels";
+
+/** The hand or foot whose limb moves this bone, or null for the trunk and head. */
+export function limbOf(bone: string): string | null {
+  const [, side] = /^(Left|Right)ToeBase$/.exec(bone) ?? [];
+  if (side) return `${side}Foot`;
+  return Object.keys(IK_CHAINS).find((end) => IK_CHAINS[end].includes(bone) || bone.startsWith(end)) ?? null;
+}
 
 export type AnchorKind = "bone" | "prop";
 
@@ -24,15 +28,12 @@ export type AnchorTarget =
 
 export interface Anchor {
   id: string;
-  /** The bone that gets pinned. */
+  /** The placed figure this pin belongs to. */
+  figure: string;
+  /** The hand or foot that is held. */
   bone: string;
   target: AnchorTarget;
-  /**
-   * Offset from the target's origin, in the target's local space.
-   *
-   * Almost every real use needs a non-zero offset: a hand grips a handle, it
-   * does not sit at the prop's origin.
-   */
+  /** Where on the target it is held, in the target's local space. */
   offset: [number, number, number];
 }
 
@@ -55,17 +56,16 @@ export function validateAnchor(
   if (anchor.bone.trim() === "") {
     return { ok: false, reason: "Pick a joint to pin." };
   }
+  if (!IK_CHAINS[anchor.bone]) return { ok: false, reason: "Only hands and feet can be pinned." };
   if (anchor.target.kind === "bone" && anchor.target.name === anchor.bone) {
     return {
       ok: false,
-      reason: `"${anchor.bone}" cannot be anchored to itself.`,
+      reason: `The ${jointLabel(anchor.bone).toLowerCase()} cannot be pinned to itself.`,
     };
   }
-  if (
-    anchor.target.kind === "prop" &&
-    anchor.id === anchor.target.id
-  ) {
-    return { ok: false, reason: "A prop cannot be anchored to itself." };
+  // The limb moves its own joints to reach, so it would chase them forever.
+  if (anchor.target.kind === "bone" && limbOf(anchor.target.name) === anchor.bone) {
+    return { ok: false, reason: "Pick a joint outside the limb you are pinning." };
   }
 
   // Build the graph and walk it from the new anchor's bone. Reaching the new
@@ -77,12 +77,13 @@ export function validateAnchor(
     graph.set(from, list);
   };
   for (const other of existing) {
+    if (other.figure !== anchor.figure) continue;
     if (other.bone === anchor.bone) continue; // replaced, not added
     if (other.target.kind !== "bone") continue; // props are never in the chain
-    addEdge(other.bone, other.target.name);
+    addEdge(other.bone, limbOf(other.target.name) ?? other.target.name);
   }
   if (anchor.target.kind === "bone") {
-    addEdge(anchor.bone, anchor.target.name);
+    addEdge(anchor.bone, limbOf(anchor.target.name) ?? anchor.target.name);
   }
 
   const seen = new Set<string>([anchor.bone]);
@@ -93,10 +94,7 @@ export function validateAnchor(
       if (next === anchor.bone) {
         return {
           ok: false,
-          reason:
-            `That would create a cycle: "${anchor.bone}" already reaches ` +
-            `"${anchor.target.kind === "bone" ? anchor.target.name : ""}" ` +
-            `and the new link points back.`,
+          reason: "Those two would hold each other. Remove the other pin first.",
         };
       }
       if (!seen.has(next)) {
@@ -123,35 +121,6 @@ export function removeAnchor(
   return anchors.filter((a) => a.id !== id);
 }
 
-/** Drop anchors whose bone the model does not have, and report why. */
-export function validateAnchors(value: unknown): Anchor[] {
-  if (!Array.isArray(value)) return [];
-  const out: Anchor[] = [];
-  for (const raw of value) {
-    if (!raw || typeof raw !== "object") continue;
-    const a = raw as Partial<Anchor>;
-    if (typeof a.id !== "string" || a.id.trim() === "") continue;
-    if (typeof a.bone !== "string" || a.bone.trim() === "") continue;
-    const target = a.target as Partial<AnchorTarget> | undefined;
-    if (!target || (target.kind !== "bone" && target.kind !== "prop")) continue;
-    if (target.kind === "bone" && typeof target.name !== "string") continue;
-    if (target.kind === "prop" && typeof target.id !== "string") continue;
-    const offset = Array.isArray(a.offset) && a.offset.length === 3
-      ? (a.offset as [number, number, number])
-      : ([0, 0, 0] as [number, number, number]);
-    if (offset.some((n) => typeof n !== "number" || !Number.isFinite(n))) {
-      continue;
-    }
-    out.push({
-      id: a.id,
-      bone: a.bone,
-      target: target as AnchorTarget,
-      offset,
-    });
-  }
-  return out;
-}
-
 /**
  * Order anchors so every bone-to-bone anchor is evaluated after whatever it
  * depends on.
@@ -163,7 +132,7 @@ export function validateAnchors(value: unknown): Anchor[] {
 export function orderAnchors(anchors: readonly Anchor[]): Anchor[] {
   const byBone = new Map<string, string>();
   for (const a of anchors) {
-    if (a.target.kind === "bone") byBone.set(a.bone, a.target.name);
+    if (a.target.kind === "bone") byBone.set(a.bone, limbOf(a.target.name) ?? a.target.name);
   }
 
   const ordered: Anchor[] = [];
@@ -205,9 +174,11 @@ export function resolveAnchorTarget(
   if (anchor.target.kind === "bone") {
     const bone = bones.get(anchor.target.name);
     if (!bone) return null;
-    return bone.getWorldPosition(scratch);
+    bone.updateWorldMatrix(true, false);
+    return bone.localToWorld(scratch.fromArray(anchor.offset));
   }
   const prop = props.get(anchor.target.id);
   if (!prop) return null;
-  return prop.getWorldPosition(scratch);
+  prop.updateWorldMatrix(true, false);
+  return prop.localToWorld(scratch.fromArray(anchor.offset));
 }

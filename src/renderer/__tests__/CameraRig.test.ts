@@ -46,6 +46,49 @@ function makeRig() {
   return { camera, controls, rig: new CameraRig(camera, controls, canvas) };
 }
 
+describe("CameraRig glide", () => {
+  /** Leave the camera coasting, as it does just after an orbit or a pan. */
+  function coasting() {
+    const made = makeRig();
+    made.controls.enableDamping = true;
+    const moving = made.controls as unknown as {
+      _sphericalDelta: THREE.Spherical;
+      _panOffset: THREE.Vector3;
+    };
+    moving._sphericalDelta.theta = 0.5;
+    moving._panOffset.set(0.3, 0, 0);
+    return made;
+  }
+
+  it("glides on while the camera is free", () => {
+    const { camera, rig } = coasting();
+    const before = camera.position.clone();
+    rig.step();
+    expect(camera.position.distanceTo(before)).toBeGreaterThan(0.01);
+  });
+
+  it("stops dead when a drag takes over, and stays put afterwards", () => {
+    const { camera, controls, rig } = coasting();
+    const before = camera.position.clone();
+    controls.enabled = false;
+    rig.step();
+    rig.step();
+    controls.enabled = true;
+    rig.step();
+    expect(camera.position.distanceTo(before)).toBeLessThan(1e-9);
+    expect(controls.target.toArray()).toEqual([0, 0.9, 0]);
+    expect(controls.enableDamping).toBe(true);
+  });
+
+  it("does not jump when the camera is locked mid-glide", () => {
+    const { camera, rig } = coasting();
+    const before = camera.position.clone();
+    rig.setLocked(true);
+    rig.step();
+    expect(camera.position.distanceTo(before)).toBeLessThan(1e-9);
+  });
+});
+
 describe("CameraRig lock", () => {
   it("starts unlocked", () => {
     const { rig, controls } = makeRig();

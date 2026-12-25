@@ -51,8 +51,6 @@ to build for distribution.
   library that anyone can search by username.
 - **Animation editor:** create and edit animations in Poseify, not only
   play them.
-- **Refreshed interface:** a redesigned model dock and most of the picker
-  and settings panels.
 - **Performance:** faster loading and lower memory and CPU use, starting
   with lighter picker thumbnails.
 

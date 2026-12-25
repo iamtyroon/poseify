@@ -342,6 +342,17 @@ export class PosableSkeleton {
   }
 
   /**
+   * Take a bone that a gizmo or the IK solver turned directly into the authored
+   * pose, so saving, copying, mirroring and undo all see it.
+   */
+  recordBone(name: string): void {
+    const bone = this.poseBone(name);
+    if (!bone) return;
+    const { x, y, z, w } = bone.quaternion;
+    this.rotations[name] = this.fromAbsolute({ [name]: [x, y, z, w] })[name];
+  }
+
+  /**
    * Convert ABSOLUTE local rotations into this rig's bind-relative form.
    *
    * The reference library stores each bone's full local rotation (an untouched
@@ -491,18 +502,16 @@ export class PosableSkeleton {
       if (HAND_BONES.includes(name)) this.resetBone(name);
     }
   }
+  // Where each pinned hand or foot was last asked to go and where it got to.
+  private readonly pinned = new Map<string, { goal: THREE.Vector3; reached: THREE.Vector3 }>();
+
   /**
-   * Per-frame anchor constraint pass.
+   * Per-frame pin pass: bend each pinned limb so its hand or foot stays on its
+   * target. A limb already where it was left is not solved again, so a target
+   * out of reach settles instead of trembling.
    *
-   * Runs *after* IK and *before* the caller applies the skeleton, so an anchored
-   * hand wins over an IK solution that is being dragged, and the resulting bone
-   * transform is what reaches the mesh. Anchors are applied in dependency order
-   * (see orderAnchors) so a chain resolves in one sweep rather than needing one
-   * pass per link.
-   *
-   * Anchors whose bone or target is absent from the scene are skipped and
-   * counted, so a deleted prop drops the anchor instead of snapping the bone to
-   * the world origin.
+   * Pins whose joint or target is gone are skipped and counted, so a deleted
+   * prop lets go of the hand instead of pulling it to the world origin.
    */
   applyAnchors(
     anchors: readonly Anchor[],
@@ -510,52 +519,23 @@ export class PosableSkeleton {
   ): { applied: number; skipped: number } {
     if (anchors.length === 0) return { applied: 0, skipped: 0 };
     this.root.updateMatrixWorld(true);
-
-    const targetPos = new THREE.Vector3();
-    const parentWorld = new THREE.Matrix4();
-    const local = new THREE.Matrix4();
-    const position = new THREE.Vector3();
-    const quaternion = new THREE.Quaternion();
-    const scale = new THREE.Vector3();
-
+    const settled = 1e-4;
     let applied = 0;
     let skipped = 0;
-
     for (const anchor of orderAnchors(anchors)) {
       const bone = this.bones.get(anchor.bone);
-      if (!bone) {
+      const goal = resolveAnchorTarget(anchor, this.bones, props, new THREE.Vector3());
+      if (!bone || !goal || !this.ikSolvers.has(anchor.bone)) {
         skipped += 1;
         continue;
       }
-      const world = resolveAnchorTarget(anchor, this.bones, props, targetPos);
-      if (!world) {
-        skipped += 1;
-        continue;
-      }
-
-      // Convert the target's world point into the bone's parent space, then
-      // write it back as a local position. Rotating the bone is left alone:
-      // an anchor pins *where* a joint is, not which way it faces, and forcing
-      // an orientation would fight the body pose.
-      if (bone.parent) {
-        bone.parent.updateWorldMatrix(true, false);
-        parentWorld.copy(bone.parent.matrixWorld).invert();
-        local.makeTranslation(world.x, world.y, world.z);
-        local.premultiply(parentWorld);
-        local.decompose(position, quaternion, scale);
-        bone.position.copy(position);
-      } else {
-        bone.position.copy(world);
-      }
-      bone.updateMatrixWorld(true);
       applied += 1;
-    }
-
-    // Children inherit the corrected transform, so the whole chain below the
-    // anchor follows without each bone needing its own anchor.
-    for (const anchor of orderAnchors(anchors)) {
-      const bone = this.bones.get(anchor.bone);
-      if (bone) this.applyDown(anchor.bone);
+      const at = bone.getWorldPosition(new THREE.Vector3());
+      const last = this.pinned.get(anchor.id);
+      if (at.distanceTo(goal) < settled) continue;
+      if (last && last.goal.distanceTo(goal) < settled && last.reached.distanceTo(at) < settled) continue;
+      this.solveChain(anchor.bone, goal);
+      this.pinned.set(anchor.id, { goal, reached: bone.getWorldPosition(new THREE.Vector3()) });
     }
     return { applied, skipped };
   }
@@ -665,10 +645,14 @@ export class PosableSkeleton {
    * pose transfer all observe the same state.
    */
   solveIK(endEffector: string, worldTarget: THREE.Vector3): boolean {
+    return this.ikEnabled && this.solveChain(endEffector, worldTarget);
+  }
+
+  private solveChain(endEffector: string, worldTarget: THREE.Vector3): boolean {
     const effector = this.bones.get(endEffector);
     const target = this.ikTargets.get(endEffector);
     const solver = this.ikSolvers.get(endEffector);
-    if (!effector || !target || !solver || !this.ikEnabled) return false;
+    if (!effector || !target || !solver) return false;
 
     this.root.updateMatrixWorld(true);
     target.position.copy(target.parent!.worldToLocal(worldTarget.clone()));
@@ -676,15 +660,7 @@ export class PosableSkeleton {
 
     solver.update();
 
-    // Commit the solved local rotations into the authored pose.
-    for (const [name, bone] of this.bones) {
-      this.rotations[name] = [
-        bone.quaternion.x,
-        bone.quaternion.y,
-        bone.quaternion.z,
-        bone.quaternion.w,
-      ];
-    }
+    for (const name of IK_CHAINS[endEffector]) this.recordBone(name);
     this.root.updateMatrixWorld(true);
     return true;
   }

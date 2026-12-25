@@ -4,7 +4,9 @@
 // per character rig, so only one rig's copy is read: the rest are duplicates.
 // Motion that is byte-identical after quantising is also added only once.
 // Rotations are stored relative to the FBX's own rest pose, the bind-relative
-// form PosableSkeleton.applyPose expects. Re-running replaces earlier output.
+// form PosableSkeleton.applyPose expects. Re-running replaces earlier output,
+// except names: the FBX files have none, so the manifest's (worked out from how
+// each clip moves, then checked by eye) are the only copy.
 //
 //   npx vite-node tools/build-poseify-clips.ts
 import { createHash } from "node:crypto";
@@ -100,6 +102,7 @@ function convert(file: string, id: string): AnimationClip | null {
 
 const previous = JSON.parse(readFileSync(MANIFEST, "utf8")) as ClipLibrary;
 const kept = previous.clips.filter((c) => !c.tags.includes(TAG));
+const knownNames = new Map(previous.clips.map((c) => [c.id, c.name]));
 const added: ClipSummary[] = [];
 const seen = new Set<string>();
 let skipped = 0;
@@ -121,7 +124,7 @@ for (const file of readdirSync(SOURCE).filter((f) => f.endsWith(".fbx")).sort())
     continue;
   }
   seen.add(hash);
-  const name = `Animation ${String(added.length + 1).padStart(4, "0")}`;
+  const name = knownNames.get(id) ?? `Animation ${String(added.length + 1).padStart(4, "0")}`;
   const out = join(MOCAP, "clips", `${id}.json`);
   writeFileSync(out, json.replace(`"name":"${id}"`, `"name":"${name}"`));
   const { frames: _frames, translation: _t, ...summary } = { ...clip, name };

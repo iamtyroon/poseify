@@ -260,6 +260,28 @@ describe("PosableSkeleton - IK", () => {
     ).toBeLessThan(1e-6);
   });
 
+  // Real rigs rest their arms at an angle; the default fixture does not, which
+  // is how solved poses once came back twisted after undo or a reload.
+  it("restores IK and gizmo poses exactly on a rig with bent rest joints", () => {
+    const { root } = buildFixture({ skinned: true });
+    root.traverse((node) => {
+      if (/^(Left|Right)(Arm|ForeArm)$/.test(node.name)) node.quaternion.setFromEuler(new THREE.Euler(0.2, 0.3, 0.1));
+    });
+    root.updateMatrixWorld(true);
+    const sk = new PosableSkeleton(root, testConfig("bent"));
+    expect(sk.solveIK("LeftHand", new THREE.Vector3(0.35, 1.5, 0.2))).toBe(true);
+    sk.getBone("RightArm")!.rotateZ(0.6);
+    sk.recordBone("RightArm");
+    const hands = ["LeftHand", "RightHand"].map((name) => sk.getWorldPosition(name, new THREE.Vector3())!);
+
+    const saved = sk.getPose();
+    sk.resetPose();
+    sk.applyPose(saved);
+
+    ["LeftHand", "RightHand"].forEach((name, i) =>
+      expect(sk.getWorldPosition(name, new THREE.Vector3())!.distanceTo(hands[i])).toBeLessThan(1e-5));
+  });
+
   it("an IK-solved pose can be edited with FK afterwards", () => {
     const sk = makeSkeleton();
     sk.solveIK("LeftHand", new THREE.Vector3(0.4, 1.5, 0.2));

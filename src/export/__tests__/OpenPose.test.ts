@@ -73,6 +73,14 @@ describe("COCO-18 ordering - correctness critical", () => {
     }
   });
 
+  it("joins each limb to its own body part, on its own side", () => {
+    const lines = COCO18_LIMBS.map(([a, b]) => `${COCO18[a]}-${COCO18[b]}`);
+    for (const line of ["LeftElbow-LeftWrist", "RightKnee-RightAnkle", "Neck-LeftHip", "Neck-Nose", "RightEye-RightEar"]) {
+      expect(lines).toContain(line);
+    }
+    expect(lines.filter((line) => /Left/.test(line) && /Right/.test(line))).toEqual([]);
+  });
+
   it("has 17 limb connections", () => {
     expect(COCO18_LIMBS).toHaveLength(17);
   });
