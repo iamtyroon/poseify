@@ -24,7 +24,7 @@ One step at a time. Numbers here are measured, never estimated.
   - [x] Blood version writes the same bytes as the TypeScript one for a small clip
   - [ ] compile it and pack the whole library
   - [ ] publish the packed clips and switch the app to them
-- [ ] 8. baku: seven more heavy props
+- [x] 8. baku: seven more heavy props (barrel and sundae kept as they were: one grew, one lost its shape)
 - [ ] 9. Stats video
 
 ## Numbers
@@ -41,3 +41,4 @@ One step at a time. Numbers here are measured, never estimated.
 | Linstock prop, file | 67.0 MB | 0.44 MB | simplified with baku, 2,187,264 to 16,000 triangles |
 | Linstock prop, parse | 11.6 s | 6 ms | one run each in Node |
 | Linstock prop, shape | | at most 0.26 mm off | 1,093 original vertices against the new surface |
+| Seven heavy props, files | 5.0 MB | 3.0 MB | simplified with baku; edges within 0.08% of the originals |
