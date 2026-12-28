@@ -1102,6 +1102,7 @@ export function usePosing() {
         gizmoDirty.value = false;
         commit();
       }
+      return clipPlayer.playing || attachModeFor.value !== null;
     };
     vp.start();
     history.initial(captureScene());

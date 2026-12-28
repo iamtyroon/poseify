@@ -4,6 +4,12 @@ import { SceneEnvironment } from "../scene/SceneEnvironment";
 import { DepthPreview } from "./DepthPreview";
 import { CameraRig, DEFAULT_CAMERA_POSE } from "./CameraRig";
 
+/** How long after the last input to keep drawing every frame: covers damping and camera moves. */
+const AWAKE_MS = 1000;
+/** Gap between draws at rest. Not zero, so a model that finishes loading still shows up. */
+const REST_FRAME_MS = 200;
+const INPUT_EVENTS = ["pointermove", "pointerdown", "pointerup", "wheel", "keydown", "input"] as const;
+
 // Owns the WebGL renderer, scene, camera and orbit controls.
 // Kept framework-free so later milestone systems attach without a Vue dependency.
 export class Viewport {
@@ -16,6 +22,8 @@ export class Viewport {
   private readonly container: HTMLElement;
   private readonly resizeObserver: ResizeObserver;
   private frameHandle = 0;
+  private awakeUntil = 0;
+  private readonly listeners = new AbortController();
   private readonly depthPreview: DepthPreview;
   readonly cameraRig: CameraRig;
 
@@ -87,23 +95,29 @@ export class Viewport {
   }
 
   start(): void {
+    const wake = (): void => { this.awakeUntil = performance.now() + AWAKE_MS; };
+    for (const type of INPUT_EVENTS) {
+      window.addEventListener(type, wake, { capture: true, passive: true, signal: this.listeners.signal });
+    }
+    wake();
     let previous = performance.now();
     const loop = (): void => {
       this.frameHandle = requestAnimationFrame(loop);
       const now = performance.now();
+      if (now > this.awakeUntil && now - previous < REST_FRAME_MS) return;
       // Clamped so a backgrounded tab does not jump the animation forward by
       // however long it was hidden.
       const delta = Math.min((now - previous) / 1000, 0.1);
       previous = now;
-      this.onFrame?.(delta);
+      if (this.onFrame?.(delta)) wake();
       this.cameraRig.step();
       this.renderer.render(this.scene, this.camera);
     };
     loop();
   }
 
-  /** Called every rendered frame with the elapsed seconds. */
-  onFrame: ((deltaSeconds: number) => void) | null = null;
+  /** Called every rendered frame with the elapsed seconds. True while something is animating. */
+  onFrame: ((deltaSeconds: number) => boolean) | null = null;
 
   /** True while the viewport is showing the depth override. */
   get previewingDepth(): boolean {
@@ -126,6 +140,7 @@ export class Viewport {
 
   dispose(): void {
     this.stop();
+    this.listeners.abort();
     // A preview left on at teardown would leak its material.
     this.depthPreview.dispose();
     this.resizeObserver.disconnect();
