@@ -41,6 +41,7 @@ One step at a time. Numbers here are measured, never estimated.
 | Linstock prop, parse | 11.6 s | 6 ms | one run each in Node |
 | Linstock prop, shape | | at most 0.26 mm off | 1,093 original vertices against the new surface |
 | Seven heavy props, files | 5.0 MB | 3.0 MB | simplified with baku; edges within 0.08% of the originals |
-| OBJ export in Blood, 60,000 vertices | 60.4 ms | 9.8 ms | median of 32 runs in Node; TypeScript doing the same steps takes 48.7 ms |
+| OBJ export in Blood, 60,000 vertices | 54.7 ms | 18.3 ms | strobe, 8 pairs: 66% less (64% to 69%), other programs were running; a first run was refused for the same reason |
+| the same, once warmed up | 60.4 ms | 9.8 ms | median of 32 runs in Node; TypeScript doing the same steps takes 48.7 ms |
 | OBJ export in Blood, whole scene | 403 ms | 43 ms | five figures and three props, one run in Node |
 | Packing 98 clips, before gzip | 241 ms | 216 ms | median of 10 runs in Node, TypeScript against Blood |
