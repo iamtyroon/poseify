@@ -1,0 +1,24 @@
+// clip_pack <clips folder> <output folder>: packs every clip JSON as a gzipped .clip file.
+namespace clip_pack
+
+pub fn main() fails { std.sys.IoError, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: clip_pack <clips folder> <output folder>")
+            return
+        }
+        std.sys.Fs.make_dir_all(args[1])?
+        let packed: u64 = 0
+        for entry in std.sys.Fs.list(args[0])? {
+            if entry.name.ends_with(".json") {
+                let json = std.sys.Fs.read(std.path.join(args[0], entry.name))?
+                let zipped = std.compress.gzip.compress_level(pack(json)?, 9)
+                let name = entry.name[0..entry.name.len() - 5]
+                std.sys.Fs.write(std.path.join(args[1], "${name}.clip"), zipped)?
+                packed += 1
+            }
+        }
+        std.sys.Stdio.write_out("packed $packed clips\n")?
+    }
+}

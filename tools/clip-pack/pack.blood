@@ -1,0 +1,106 @@
+// Packs one Poseify clip from its JSON into the format src/anim/ClipBinary.ts reads.
+// That file describes the layout. Nothing is lost: rotations have four decimals.
+namespace clip_pack
+
+const UNIT: f64 = 10000.0
+/// Stands for a bone a frame leaves out.
+const ABSENT: i32 = 20000
+
+priv fn push_text(mut out: Vec<u8>, s: str) {
+    out.push_u16_le(s.len().to_u16())
+    out.push_bytes(std.bytes.of_str(s))
+}
+
+priv fn read_texts(list: std.json.Cursor) -> Vec<str> fails { std.json.Bad } {
+    let at = list
+    let out = Vec.new<str>()
+    while at.next_elem()? is .Some(item) {
+        out.push(item.as_str()?)
+    }
+    out
+}
+
+/// The bone's place in `bones`, looking first at `guess`: frames list bones in much the same order.
+priv fn bone_index(bones: Vec<str>, name: [u8], guess: u64) -> Option<u64> {
+    if guess < bones.len() && std.json.key_eq(name, bones[guess]) {
+        return .Some(guess)
+    }
+    for i in 0..bones.len() {
+        if std.json.key_eq(name, bones[i]) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Every rotation in ten-thousandths: bone by bone, x y z w in turn, one value per frame.
+priv fn read_rotations(frames: std.json.Cursor, bones: Vec<str>, count: u64) -> Vec<i32> fails { std.json.Bad } {
+    let values = Vec.filled<i32>(bones.len() * 4 * count, 0)
+    for b in 0..bones.len() {
+        for f in 0..count {
+            values[b * 4 * count + f] = ABSENT
+        }
+    }
+    let pull = frames.to_pull()?
+    pull.enter_array()?
+    let frame: u64 = 0
+    while pull.next_elem_kind()? is .Some(_) {
+        pull.enter_object()?
+        while pull.next_field_key()? is .Some(_) {
+            pull.enter_object()?
+            let guess: u64 = 0
+            while pull.next_field_key()? is .Some(name) {
+                let .Some(bone) = bone_index(bones, name, guess) else { fail std.json.Bad { at: pull.offset(), expected: "a bone from drivenBones", found: .Str } }
+                guess = bone + 1
+                pull.enter_array()?
+                let part: u64 = 0
+                while pull.next_elem_kind()? is .Some(_) {
+                    values[(bone * 4 + part) * count + frame] = (pull.read_f64()? * UNIT).round().to_i64().to_i32()
+                    part += 1
+                }
+            }
+        }
+        frame += 1
+    }
+    values
+}
+
+pub fn pack(json: [u8]) -> Vec<u8> fails { std.json.Bad } {
+    let clip = std.json.Cursor.new(json)
+    let bones = read_texts(clip.field("drivenBones")?)?
+    let tags = read_texts(clip.field("tags")?)?
+    let count = clip.field("frameCount")?.as_u64()?
+    let values = read_rotations(clip.field("frames")?, bones, count)?
+
+    let total = values.len()
+    let out = Vec.with_capacity<u8>(4096 + total * 2)
+    out.push_bytes(b"PCL1")
+    out.push_u16_le(clip.field("frameRate")?.as_u64()?.to_u16())
+    out.push_u16_le(bones.len().to_u16())
+    out.push_u32_le(count.to_u32())
+    out.push_u64_le(clip.field("durationSeconds")?.as_f64()?.to_bits())
+    push_text(mut out, clip.field("id")?.as_str()?)
+    push_text(mut out, clip.field("name")?.as_str()?)
+    for bone in bones { push_text(mut out, bone) }
+    out.push_u16_le(tags.len().to_u16())
+    for tag in tags { push_text(mut out, tag) }
+
+    let high = Vec.with_capacity<u8>(total)
+    for i in 0..total {
+        let previous = if i % count == 0 { 0i32 } else { values[i - 1] }
+        let change = (values[i] - previous).to_u16()
+        out.push_byte((change & 255).to_u8())
+        high.push_byte((change >> 8).to_u8())
+    }
+    out.push_bytes(high)
+    out
+}
+
+/// The expected bytes are what reference.ts writes for this clip.
+test "same bytes as the TypeScript packer" {
+    let json = "{\"id\":\"a\",\"name\":\"Wavé \\\"hi\\\"\",\"tags\":[\"x\",\"y\"],\"frameRate\":30,\"frameCount\":3,\"durationSeconds\":0.1,\"drivenBones\":[\"Hip\",\"Arm\"],\"frames\":[{\"rotations\":{\"Hip\":[0.1234,-0.5,0,1],\"Arm\":[-1,0.0001,0.7071,-0.7071]}},{\"rotations\":{\"Arm\":[1,-1,0.25,0]}},{\"rotations\":{\"Hip\":[0,0,0,1],\"Arm\":[0.5,0.5,0.5,0.5]}}]}"
+    let want = std.bytes.Bytes.new()
+    want.push_hex_decoded("50434c311e000200030000009a9999999999b93f0100610a00576176c3a920226869220300486970030041726d0200010078010079d24ee078880000000010f010f0207801ef989f25c4619f880449b1ec130000000027d827d84eec00d83a1bee09e41b13")?
+    let packed = pack(json)?
+    assert packed.view_of() == want.view_of()
+}

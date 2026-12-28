@@ -6,20 +6,26 @@ One step at a time. Numbers here are measured, never estimated.
 - [x] 2. tear: random action sequences over props, figures, undo and saved scenes
   - found: a prop added while an undo was still loading was lost (fixed)
   - found while fixing it: removing a figure while its swap was loading left a stray figure (fixed)
-- [ ] 3. strobe: baselines, then the remaining fixes
+- [x] 3. strobe: baselines, then the remaining fixes
   - [x] held-prop gizmo
   - [x] free graphics memory of removed figures
   - [x] validate light and grid values in scene files
   - [x] trim the clip list
   - [x] update the dev tools with known advisories
   - [x] rest the renderer when nothing moves (found by strobe)
-  - [ ] timed strobe comparison against 6b35c913
+  - [x] timed strobe comparison against 6b35c913
 - [ ] 4. Bloodshot: trial on Windows
 - [x] 5. baku: simplify the one prop that needs it
   - converting every prop to GLB is dropped: a 60-prop sample grew from 2.8 MB to 7.8 MB
   - [x] publish the simplified Linstock
 - [ ] 6. Export GLB, and a Bloodshot turntable template
-- [ ] 7. Stats video
+- [ ] 7. Blood: rewrite the clip packer (`tools/clip-pack`)
+  - [x] packed format and its reader, all 2,446 clips read back identical
+  - [x] Blood version writes the same bytes as the TypeScript one for a small clip
+  - [ ] compile it and pack the whole library
+  - [ ] publish the packed clips and switch the app to them
+- [ ] 8. baku: seven more heavy props
+- [ ] 9. Stats video
 
 ## Numbers
 
@@ -28,6 +34,8 @@ One step at a time. Numbers here are measured, never estimated.
 | OBJ export, mean vertex error | 21 cm | under 0.001 mm (worst vertex) | before: `female_teen_fit` as loaded; after: same figure, arm raised, against GPU skinning maths |
 | OBJ export, 60,000 vertices | 48.6 ms | 54.6 ms | strobe, 12 pairs: 9% slower (3% to 16%), the cost of correct skinning |
 | Opening the app, main-thread work | 202.7 ms | 191.0 ms | strobe, 18 pairs: 7% less (2% to 9%) |
+| Doing nothing, main-thread work per second | 57.5 ms | 20.7 ms | strobe, 8 pairs: 65% less (61% to 69%), other programs were running |
+| Whole clip library, compressed | 101.7 MB | 37.3 MB | gzipped JSON against packed files, lossless |
 | Startup clip index | 2.59 MB | 0.71 MB | file size before compression |
 | Known advisories in dev tools | 7 | 0 | npm audit |
 | Linstock prop, file | 67.0 MB | 0.44 MB | simplified with baku, 2,187,264 to 16,000 triangles |
