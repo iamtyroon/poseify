@@ -1,6 +1,6 @@
 # Tech spec: assets on a CDN and community uploads
 
-Status: Part A shipped (dataset `Tesfaalem/poseify-assets`, pinned `0c99b462ee9593bbbaf74da8a8ab074f71672f4d`; app on GitHub Pages) · Part B later · Owner: Tyroon · Last updated: 2026-12-15
+Status: Part A shipped (dataset `Tesfaalem/poseify-assets`, pinned `495598bfba2ac8b423d77a47417cbdd5dc1f2570`; app on GitHub Pages) · Part B later · Owner: Tyroon · Last updated: 2026-12-15
 
 ## 1. Summary
 
@@ -136,7 +136,7 @@ poseify-assets/
     scenes/           scenes_imgs/
     props/            props_images/   props/custom/
   vendor/mocap/
-    clips/<uuid>.json  gifs/<uuid>.gif          # GIF plays on hover/selection only
+    clips/<uuid>.clip  gifs/<uuid>.gif          # GIF plays on hover/selection only
   sources/animations/
     README.md                    # rig folder -> model id (src/scene/SceneModelMap.ts)
     <rig>.tar                    # 30 archives, one per rig folder (4..32, 36), ~1.4 GB each

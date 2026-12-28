@@ -9,6 +9,8 @@
 // each clip moves, then checked by eye) are the only copy.
 //
 //   npx vite-node tools/build-poseify-clips.ts
+//   npm run clips:pack -- public/vendor/mocap/clips public/vendor/mocap/clips
+// The second line makes the .clip files the app loads.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

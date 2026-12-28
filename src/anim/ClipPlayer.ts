@@ -16,6 +16,7 @@ import {
   type AnimationClip,
   type ReferenceRig,
 } from "./Clip";
+import { readClipStream } from "./ClipBinary";
 import { asset, site } from "../config/assets";
 
 export interface ClipSummary {
@@ -71,9 +72,9 @@ export async function loadClip(id: string): Promise<AnimationClip | null> {
   if (cached) return cached;
 
   try {
-    const res = await fetch(`${BASE}/clips/${id}.json`);
-    if (!res.ok) return null;
-    const clip = JSON.parse(await res.text()) as AnimationClip;
+    const res = await fetch(`${BASE}/clips/${id}.clip`);
+    if (!res.ok || !res.body) return null;
+    const clip = await readClipStream(res.body);
     clipCache.set(id, clip);
     return clip;
   } catch {

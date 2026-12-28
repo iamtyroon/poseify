@@ -1,5 +1,6 @@
 // Packs one Poseify clip from its JSON into the format src/anim/ClipBinary.ts reads.
 // That file describes the layout. Nothing is lost: rotations have four decimals.
+// main.ts runs this over a folder, compiled to WebAssembly.
 namespace clip_pack
 
 const UNIT: f64 = 10000.0
@@ -94,6 +95,15 @@ pub fn pack(json: [u8]) -> Vec<u8> fails { std.json.Bad } {
     }
     out.push_bytes(high)
     out
+}
+
+/// Writes the packed clip into `out` and returns its size, or 0 if the JSON is not a clip or does not fit.
+@export("pack_clip")
+pub fn pack_clip(json: [u8], mut out: [u8]) -> u32 {
+    let packed = try { pack(json)? } catch { std.json.Bad { .. } => Vec.new<u8>() }
+    if packed.len() > out.len() { return 0 }
+    for i in 0..packed.len() { out[i] = packed[i] }
+    packed.len().to_u32()
 }
 
 /// The expected bytes are what reference.ts writes for this clip.

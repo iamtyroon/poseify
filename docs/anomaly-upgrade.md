@@ -19,11 +19,10 @@ One step at a time. Numbers here are measured, never estimated.
   - converting every prop to GLB is dropped: a 60-prop sample grew from 2.8 MB to 7.8 MB
   - [x] publish the simplified Linstock
 - [ ] 6. Export GLB, and a Bloodshot turntable template
-- [ ] 7. Blood: rewrite the clip packer (`tools/clip-pack`)
-  - [x] packed format and its reader, all 2,446 clips read back identical
-  - [x] Blood version writes the same bytes as the TypeScript one for a small clip
-  - [ ] compile it and pack the whole library
-  - [ ] publish the packed clips and switch the app to them
+- [x] 7. Blood, compiled to WebAssembly
+  - [x] OBJ export rewritten (`tools/obj-writer`): same files to the byte on five posed figures, three props and a whole scene
+  - [x] clip packer (`tools/clip-pack`): all 2,446 clips read back identical
+  - [x] packed clips published, and the app plays them
 - [x] 8. baku: seven more heavy props (barrel and sundae kept as they were: one grew, one lost its shape)
 - [ ] 9. Stats video
 
@@ -35,10 +34,13 @@ One step at a time. Numbers here are measured, never estimated.
 | OBJ export, 60,000 vertices | 48.6 ms | 54.6 ms | strobe, 12 pairs: 9% slower (3% to 16%), the cost of correct skinning |
 | Opening the app, main-thread work | 202.7 ms | 191.0 ms | strobe, 18 pairs: 7% less (2% to 9%) |
 | Doing nothing, main-thread work per second | 57.5 ms | 20.7 ms | strobe, 8 pairs: 65% less (61% to 69%), other programs were running |
-| Whole clip library, compressed | 101.7 MB | 37.3 MB | gzipped JSON against packed files, lossless |
+| Whole clip library, compressed | 101.7 MB | 37.4 MB | gzipped JSON against packed files, lossless |
 | Startup clip index | 2.59 MB | 0.71 MB | file size before compression |
 | Known advisories in dev tools | 7 | 0 | npm audit |
 | Linstock prop, file | 67.0 MB | 0.44 MB | simplified with baku, 2,187,264 to 16,000 triangles |
 | Linstock prop, parse | 11.6 s | 6 ms | one run each in Node |
 | Linstock prop, shape | | at most 0.26 mm off | 1,093 original vertices against the new surface |
 | Seven heavy props, files | 5.0 MB | 3.0 MB | simplified with baku; edges within 0.08% of the originals |
+| OBJ export in Blood, 60,000 vertices | 60.4 ms | 9.8 ms | median of 32 runs in Node; TypeScript doing the same steps takes 48.7 ms |
+| OBJ export in Blood, whole scene | 403 ms | 43 ms | five figures and three props, one run in Node |
+| Packing 98 clips, before gzip | 241 ms | 216 ms | median of 10 runs in Node, TypeScript against Blood |

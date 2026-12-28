@@ -1,10 +1,11 @@
 import { gzipSync } from "node:zlib";
 import { gen, property } from "@anomaly/tear/pbt";
 import { propTest } from "@anomaly/tear/pbt/vitest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { packClip } from "../../../tools/clip-pack/reference";
 import type { AnimationClip } from "../Clip";
 import { readClip, readClipStream } from "../ClipBinary";
+import { loadClip } from "../ClipPlayer";
 
 const part = gen.int(-10_000, 10_000).map((n) => n / 10_000);
 const rotation = gen.option(gen.tuple(part, part, part, part));
@@ -44,5 +45,13 @@ describe("a packed clip", () => {
   it("is refused when it is something else, or cut short", () => {
     expect(() => readClip(new TextEncoder().encode("<!doctype html> not a clip"))).toThrow("Not a packed clip");
     expect(() => readClip(packClip(original).subarray(0, -1))).toThrow("cut short");
+  });
+
+  it("is what the app downloads to play a clip", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(gzipSync(packClip(original)) as unknown as BodyInit));
+    expect(await loadClip("a-1")).toEqual(original);
+    expect(String(fetched.mock.calls[0][0])).toMatch(/\/clips\/a-1\.clip$/);
+    fetched.mockRestore();
   });
 });
