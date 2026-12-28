@@ -34,8 +34,8 @@ function figure(): THREE.Object3D {
 }
 
 describe("scene OBJ contents", () => {
-  it("includes a figure and a prop in one file", () => {
-    const text = exportSceneObj([
+  it("includes a figure and a prop in one file", async () => {
+    const text = await exportSceneObj([
       { name: "mannequin_male", root: figure() },
       { name: "chair", root: prop() },
     ]);
@@ -44,18 +44,18 @@ describe("scene OBJ contents", () => {
     // Both contribute geometry, so the merged file has strictly more vertices
     // than the figure alone.
     const count = (t: string): number => (t.match(/^v /gm) ?? []).length;
-    const figureOnly = exportSceneObj([
+    const figureOnly = await exportSceneObj([
       { name: "mannequin_male", root: figure() },
     ]);
     expect(count(text)).toBeGreaterThan(count(figureOnly));
   });
 
-  it("omits a hidden prop, matching what the artist can see", () => {
+  it("omits a hidden prop, matching what the artist can see", async () => {
     const chair = prop();
     setHidden(chair, true);
     expect(isHidden(chair)).toBe(true);
 
-    const text = exportSceneObj([
+    const text = await exportSceneObj([
       { name: "mannequin_male", root: figure() },
       { name: "chair", root: chair },
     ]);

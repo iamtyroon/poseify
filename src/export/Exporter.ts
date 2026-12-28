@@ -265,11 +265,11 @@ export interface ObjExportResult {
 }
 
 /** Export the posed figure as a Wavefront OBJ. */
-export function exportModelObj(
+export async function exportModelObj(
   skeleton: PosableSkeleton,
   name?: string,
-): ObjExportResult {
-  const text = exportObj(skeleton.root, { name: fileBase(name) });
+): Promise<ObjExportResult> {
+  const text = await exportObj(skeleton.root, { name: fileBase(name) });
   return {
     filename: `${fileBase(name)}.obj`,
     text,
@@ -284,11 +284,11 @@ export function exportModelObj(
  * Separate from exportModelObj rather than replacing it, because a figure-only
  * export is still the common case for bringing one pose into Blender.
  */
-export function exportSceneObjNow(
+export async function exportSceneObjNow(
   sources: readonly SceneObjSource[],
   name?: string,
-): ObjExportResult {
-  const text = exportSceneObj(sources, { name: fileBase(name) });
+): Promise<ObjExportResult> {
+  const text = await exportSceneObj(sources, { name: fileBase(name) });
   return {
     filename: `${fileBase(name)}.obj`,
     text,

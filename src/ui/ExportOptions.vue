@@ -36,8 +36,8 @@ function saveAll(): void {
   for (const result of exportResults.value) download(result.filename, result.dataUrl);
   showToast(`${exportResults.value.length} images saved`);
 }
-function saveObj(wholeScene: boolean): void {
-  const obj = wholeScene ? exportSceneObjNow() : exportObjNow();
+async function saveObj(wholeScene: boolean): Promise<void> {
+  const obj = await (wholeScene ? exportSceneObjNow() : exportObjNow());
   if (!obj) return;
   download(obj.filename, obj.text);
   showToast("3D model saved");

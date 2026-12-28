@@ -1,0 +1,111 @@
+// Writes the OBJ lines of one posed mesh. Runs in the browser as WebAssembly:
+// src/export/ObjWriter.ts loads it. Rebuild with `npm run obj:build`.
+namespace obj_writer
+
+/// A point moved by the 4x4 matrix starting at `at` (column by column, as three.js stores it).
+/// Same sums in the same order as Vector3.applyMatrix4, so the results are the same to the bit.
+@inline(always)
+priv fn moved(m: [f64], at: u64, p: (f64, f64, f64)) -> (f64, f64, f64) {
+    let (x, y, z) = p
+    let e = m[at..at + 16]
+    let w = 1.0 / (e[3] * x + e[7] * y + e[11] * z + e[15])
+    (
+        (e[0] * x + e[4] * y + e[8] * z + e[12]) * w,
+        (e[1] * x + e[5] * y + e[9] * z + e[13]) * w,
+        (e[2] * x + e[6] * y + e[10] * z + e[14]) * w,
+    )
+}
+
+@inline(always)
+priv fn put(mut out: [u8], mut at: u64, byte: u8) {
+    out[at] = byte
+    at += 1
+}
+
+/// `n` in decimal, with zeros in front up to `width` digits.
+priv fn put_digits(mut out: [u8], mut at: u64, n: u64, width: u64) {
+    let size: u64 = 1
+    let rest = n / 10
+    while rest > 0 {
+        size += 1
+        rest = rest / 10
+    }
+    if size < width { size = width }
+    let left = n
+    for i in 0..size {
+        out[at + size - 1 - i] = (48 + left % 10).to_u8()
+        left = left / 10
+    }
+    at += size
+}
+
+/// `value` with six decimals, the same text as JavaScript's toFixed(6).
+/// A 32-bit float times a million is exact in 64 bits, so the rounding is too.
+priv fn put_fixed(mut out: [u8], mut at: u64, value: f32) {
+    let x = value.to_f64()
+    if x < 0.0 { put(mut out, mut at, 45) }
+    let scaled = x.abs() * 1000000.0
+    let whole = scaled.floor()
+    let n = whole.to_u64()
+    if scaled - whole >= 0.5 { n += 1 }
+    put_digits(mut out, mut at, n / 1000000, 1)
+    put(mut out, mut at, 46)
+    put_digits(mut out, mut at, n % 1000000, 6)
+}
+
+/// Fills `out` with a `v` line per vertex and an `f` line per triangle; returns the bytes written.
+/// `matrices` holds the world matrix and, for a skinned mesh, the bind matrix, its inverse and
+/// one matrix per bone. `first` is the number of the mesh's first vertex in the file.
+@export("mesh_text")
+pub fn mesh_text(points: [f32], triangles: [u32], joints: [u16], weights: [f32], matrices: [f64], first: u32, mut out: [u8]) -> u32 {
+    let at: u64 = 0
+    for i in 0..points.len() / 3 {
+        let p = (points[i * 3].to_f64(), points[i * 3 + 1].to_f64(), points[i * 3 + 2].to_f64())
+        if joints.len() > 0 {
+            let base = moved(matrices, 16, p)
+            let x: f64 = 0.0
+            let y: f64 = 0.0
+            let z: f64 = 0.0
+            for k in i * 4..i * 4 + 4 {
+                let weight = weights[k].to_f64()
+                if weight != 0.0 {
+                    let (bx, by, bz) = moved(matrices, 48 + joints[k].to_u64() * 16, base)
+                    x += bx * weight
+                    y += by * weight
+                    z += bz * weight
+                }
+            }
+            p = moved(matrices, 32, (x, y, z))
+        }
+        let (x, y, z) = moved(matrices, 0, p)
+        put(mut out, mut at, 118)
+        put(mut out, mut at, 32)
+        put_fixed(mut out, mut at, x.to_f32())
+        put(mut out, mut at, 32)
+        put_fixed(mut out, mut at, y.to_f32())
+        put(mut out, mut at, 32)
+        put_fixed(mut out, mut at, z.to_f32())
+        put(mut out, mut at, 10)
+    }
+    for i in 0..triangles.len() / 3 {
+        put(mut out, mut at, 102)
+        for k in i * 3..i * 3 + 3 {
+            put(mut out, mut at, 32)
+            put_digits(mut out, mut at, triangles[k].to_u64() + first.to_u64(), 1)
+        }
+        put(mut out, mut at, 10)
+    }
+    at.to_u32()
+}
+
+/// The expected lines are what JavaScript prints for the same numbers.
+test "six decimals as JavaScript writes them" {
+    let values: Vec<f32> = [0.0, -0.0, 1.0, -1.0, 0.50000000000000000, 0.0000000009999999717180685365747194737196, -0.0000000009999999717180685365747194737196, 0.0000004999999987376213539391756057739258, 1.0000004768371582, 123.45678710937500, -98765.429687500000, 0.10000000149011612, 0.0078125000000000000, 0.023437500000000000, 0.0000007500000265281414613127708435058594, 4194303.5000000000, 10000000.0, -0.0078125000000000000, 0.00048828125000000000]
+    let out = std.bytes.Bytes.zeroed(1024)
+    let at: u64 = 0
+    for value in values {
+        put_fixed(mut out.slice_mut(0, 1024), mut at, value)
+        put(mut out.slice_mut(0, 1024), mut at, 10)
+    }
+    assert out.to_str_range(0, at)? == "0.000000\n0.000000\n1.000000\n-1.000000\n0.500000\n0.000000\n-0.000000\n0.000000\n1.000000\n123.456787\n-98765.429688\n0.100000\n0.007813\n0.023438\n0.000001\n4194303.500000\n10000000.000000\n-0.007813\n0.000488\n"
+}

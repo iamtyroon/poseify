@@ -1207,7 +1207,7 @@ export function usePosing() {
     }
   }
 
-  function exportObjNow(): ReturnType<typeof exportModelObj> | null {
+  async function exportObjNow(): Promise<ObjExportResult | null> {
     const active = models.value.find((m) => m.instanceId === activeModelId.value);
     if (!active) {
       exportError.value = "Add and select a model before exporting.";
@@ -1218,7 +1218,7 @@ export function usePosing() {
       return null;
     }
     exportError.value = null;
-    return exportModelObj(active.skeleton, active.config.id);
+    return orExportError(exportModelObj(active.skeleton, active.config.id));
   }
 
   /**
@@ -1228,12 +1228,12 @@ export function usePosing() {
    * can currently see, and a hidden figure still exporting would be a silent
    * surprise. Figure-only export stays available as exportObjNow.
    */
-  function exportSceneObjNow(): ObjExportResult | null {
+  async function exportSceneObjNow(): Promise<ObjExportResult | null> {
     const sources = exportableObjects();
     if (!sources) return null;
     const name = sceneFileName();
-    const text = exportSceneObj(sources, { name });
-    return {
+    const text = await orExportError(exportSceneObj(sources, { name }));
+    return text === null ? null : {
       filename: `${name}.obj`,
       text,
       vertexCount: (text.match(/^v /gm) ?? []).length,
@@ -1245,8 +1245,14 @@ export function usePosing() {
   async function exportSceneGlbNow(): Promise<{ filename: string; data: ArrayBuffer } | null> {
     const sources = exportableObjects();
     if (!sources) return null;
+    const data = await orExportError(exportSceneGlb(sources));
+    return data && { filename: `${sceneFileName()}.glb`, data };
+  }
+
+  /** The export's result, or null with the reason shown to the artist. */
+  async function orExportError<T>(work: Promise<T>): Promise<T | null> {
     try {
-      return { filename: `${sceneFileName()}.glb`, data: await exportSceneGlb(sources) };
+      return await work;
     } catch (err) {
       exportError.value = err instanceof Error ? err.message : String(err);
       return null;

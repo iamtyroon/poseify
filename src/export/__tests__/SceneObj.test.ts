@@ -37,8 +37,8 @@ function verts(text: string): string[] {
 }
 
 describe("exportSceneObj", () => {
-  it("writes a header and one group per source", () => {
-    const text = exportSceneObj([
+  it("writes a header and one group per source", async () => {
+    const text = await exportSceneObj([
       { name: "figure", root: rootWith([box()]) },
       { name: "chair", root: rootWith([box()]) },
     ]);
@@ -48,18 +48,18 @@ describe("exportSceneObj", () => {
     expect(text).toContain("# chair");
   });
 
-  it("emits vertices from every source", () => {
-    const text = exportSceneObj([
+  it("emits vertices from every source", async () => {
+    const text = await exportSceneObj([
       { name: "a", root: rootWith([box()]) },
       { name: "b", root: rootWith([box()]) },
     ]);
-    expect(verts(text).length).toBe(verts(exportSceneObj([{ name: "a", root: rootWith([box()]) }])).length * 2);
+    expect(verts(text).length).toBe(verts(await exportSceneObj([{ name: "a", root: rootWith([box()]) }])).length * 2);
   });
 
-  it("offsets the second object's face indices past the first", () => {
-    const solo = exportSceneObj([{ name: "solo", root: rootWith([box(2)]) }]);
+  it("offsets the second object's face indices past the first", async () => {
+    const solo = await exportSceneObj([{ name: "solo", root: rootWith([box(2)]) }]);
     const firstVerts = verts(solo).length;
-    const text = exportSceneObj([
+    const text = await exportSceneObj([
       { name: "a", root: rootWith([box(2)]) },
       { name: "b", root: rootWith([box(2)]) },
     ]);
@@ -89,8 +89,8 @@ describe("exportSceneObj", () => {
     expect(maxIndex).toBeLessThanOrEqual(totalVerts);
   });
 
-  it("keeps a single-object export's indices in range", () => {
-    const text = exportSceneObj([{ name: "solo", root: rootWith([box(2)]) }]);
+  it("keeps a single-object export's indices in range", async () => {
+    const text = await exportSceneObj([{ name: "solo", root: rootWith([box(2)]) }]);
     const totalVerts = verts(text).length;
     for (const line of faces(text)) {
       for (const corner of line.slice(2).trim().split(/\s+/)) {
@@ -101,8 +101,8 @@ describe("exportSceneObj", () => {
     }
   });
 
-  it("skips a source with no geometry rather than emitting a stub group", () => {
-    const text = exportSceneObj([
+  it("skips a source with no geometry rather than emitting a stub group", async () => {
+    const text = await exportSceneObj([
       { name: "empty", root: new THREE.Group() },
       { name: "real", root: rootWith([box()]) },
     ]);
@@ -110,20 +110,20 @@ describe("exportSceneObj", () => {
     expect(text).toContain("# real");
   });
 
-  it("bakes world transforms so a moved prop exports in place", () => {
-    const text = exportSceneObj([
+  it("bakes world transforms so a moved prop exports in place", async () => {
+    const text = await exportSceneObj([
       { name: "moved", root: rootWith([box(2, new THREE.Vector3(5, 0, 0))]) },
     ]);
     const maxX = Math.max(...verts(text).map((l) => Number(l.split(" ")[1])));
     expect(maxX).toBeGreaterThan(5);
   });
 
-  it("merges more than two objects without index drift", () => {
+  it("merges more than two objects without index drift", async () => {
     const sources = ["a", "b", "c", "d"].map((n) => ({
       name: n,
       root: rootWith([box(2)]),
     }));
-    const text = exportSceneObj(sources);
+    const text = await exportSceneObj(sources);
     const totalVerts = verts(text).length;
     const indices = faces(text).flatMap((line) =>
       line
@@ -136,7 +136,7 @@ describe("exportSceneObj", () => {
     // count must grow with the number of objects. Without offsets every object
     // would reuse the same small index range.
     const single = faces(
-      exportSceneObj([{ name: "a", root: rootWith([box(2)]) }]),
+      await exportSceneObj([{ name: "a", root: rootWith([box(2)]) }]),
     ).flatMap((line) =>
       line
         .slice(2)
