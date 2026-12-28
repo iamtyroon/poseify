@@ -303,3 +303,23 @@ describe("keyboard shortcuts", () => {
     ).toBeNull();
   });
 });
+
+describe("a damaged or hostile scene file", () => {
+  const open = (extra: object) => parseScene(JSON.stringify({ models: [], ...extra }))!;
+
+  it("keeps the default for light and grid values of the wrong kind", () => {
+    const base = emptyScene();
+    const scene = open({ light: { intensity: "bright", azimuth: null, elevation: 20 }, grid: { visible: "no", opacity: {} } });
+    expect(scene.light).toEqual({ ...base.light, elevation: 20 });
+    expect(scene.grid).toEqual(base.grid);
+  });
+
+  it("caps the grid, so a file cannot freeze the tab", () => {
+    expect(open({ grid: { divisions: 1e9 } }).grid.divisions).toBe(1000);
+  });
+
+  it("drops joint rotations that are not four numbers", () => {
+    const pose = { Hips: [0, 0, 0, 1], Head: "up", Neck: [0, 0, null, 1], Spine: [1, 2] };
+    expect(open({ models: [{ id: "a", pose }] }).models[0].pose).toEqual({ Hips: [0, 0, 0, 1] });
+  });
+});

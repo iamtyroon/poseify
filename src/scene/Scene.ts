@@ -144,6 +144,22 @@ function quat(
   return fallback;
 }
 
+/** `base` with any field `raw` has of the same type (and finite) taken over. */
+function fieldsLike<T extends object>(base: T, raw: unknown): T {
+  const known = Object.entries((raw ?? {}) as object).filter(([key, value]) =>
+    typeof value === typeof base[key as keyof T] && (typeof value !== "number" || Number.isFinite(value)));
+  return { ...base, ...Object.fromEntries(known) };
+}
+
+/** Most grid lines a scene file may ask for: far past the horizon, still cheap. */
+const MAX_GRID_DIVISIONS = 1000;
+
+/** Keep only joints whose rotation is four numbers. */
+function poseData(raw: unknown): PoseData {
+  return Object.fromEntries(Object.entries((raw ?? {}) as PoseData).filter(
+    ([, q]) => Array.isArray(q) && q.length === 4 && q.every(isFiniteNumber)));
+}
+
 /**
  * Read a transform from either the v2 shape (nested `transform`) or the v1
  * shape (flat `position`/`rotation`/`scale` fields).
@@ -213,7 +229,7 @@ export function parseScene(text: string): SceneState | null {
       if (!m || typeof m.id !== "string") continue;
       const model: SceneModel = {
         id: m.id,
-        pose: m.pose && typeof m.pose === "object" ? (m.pose as PoseData) : {},
+        pose: poseData(m.pose),
         rootOffset:
           Array.isArray(m.rootOffset) && m.rootOffset.length === 3
             ? vec3(m.rootOffset, [0, 0, 0])
@@ -277,14 +293,15 @@ export function parseScene(text: string): SceneState | null {
       fov: isFiniteNumber(cam?.fov) ? cam!.fov : base.camera.fov,
     };
 
+    const grid = fieldsLike(base.grid, raw.grid);
     return {
       version: SCENE_FORMAT_VERSION,
       name: base.name,
       models,
       props,
       camera,
-      light: { ...base.light, ...(raw.light ?? {}) },
-      grid: { ...base.grid, ...(raw.grid ?? {}) },
+      light: fieldsLike(base.light, raw.light),
+      grid: { ...grid, divisions: Math.min(grid.divisions, MAX_GRID_DIVISIONS) },
     };
   } catch {
     return null;
