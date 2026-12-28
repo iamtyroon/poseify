@@ -7,13 +7,17 @@ One step at a time. Numbers here are measured, never estimated.
   - found: a prop added while an undo was still loading was lost (fixed)
   - found while fixing it: removing a figure while its swap was loading left a stray figure (fixed)
 - [ ] 3. strobe: baselines, then the remaining fixes
-  - [ ] held-prop gizmo
-  - [ ] free graphics memory of removed figures
-  - [ ] validate light and grid values in scene files
-  - [ ] trim the clip list
-  - [ ] update the dev tools with known advisories
+  - [x] held-prop gizmo
+  - [x] free graphics memory of removed figures
+  - [x] validate light and grid values in scene files
+  - [x] trim the clip list
+  - [x] update the dev tools with known advisories
+  - [x] rest the renderer when nothing moves (found by strobe)
+  - [ ] timed strobe comparison against 6b35c913
 - [ ] 4. Bloodshot: trial on Windows
-- [ ] 5. baku: props from FBX to GLB (publishing needs the dataset owner's OK)
+- [ ] 5. baku: simplify the one prop that needs it
+  - converting every prop to GLB is dropped: a 60-prop sample grew from 2.8 MB to 7.8 MB
+  - [ ] publish the simplified Linstock (needs the dataset owner's OK)
 - [ ] 6. Export GLB, and a Bloodshot turntable template
 - [ ] 7. Stats video
 
@@ -22,4 +26,8 @@ One step at a time. Numbers here are measured, never estimated.
 | What | Before | After | How it was measured |
 |---|---|---|---|
 | OBJ export, mean vertex error | 21 cm | under 0.001 mm (worst vertex) | before: `female_teen_fit` as loaded; after: same figure, arm raised, against GPU skinning maths |
-| OBJ export, 59,478 vertices | 151 ms | 83 ms | one run each in Node; to be redone with strobe |
+| Startup clip index | 2.59 MB | 0.71 MB | file size before compression |
+| Known advisories in dev tools | 7 | 0 | npm audit |
+| Linstock prop, file | 67.0 MB | 0.44 MB | simplified with baku, 2,187,264 to 16,000 triangles |
+| Linstock prop, parse | 11.6 s | 6 ms | one run each in Node |
+| Linstock prop, shape | | at most 0.26 mm off | 1,093 original vertices against the new surface |
