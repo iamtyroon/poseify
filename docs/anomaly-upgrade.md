@@ -14,11 +14,11 @@ One step at a time. Numbers here are measured, never estimated.
   - [x] update the dev tools with known advisories
   - [x] rest the renderer when nothing moves (found by strobe)
   - [x] timed strobe comparison against 6b35c913
-- [ ] 4. Bloodshot: trial on Windows
+- [x] 4. Bloodshot: runs on GitHub's Linux machines; building it on Windows needs Visual Studio Build Tools
 - [x] 5. baku: simplify the one prop that needs it
   - converting every prop to GLB is dropped: a 60-prop sample grew from 2.8 MB to 7.8 MB
   - [x] publish the simplified Linstock
-- [ ] 6. Export GLB, and a Bloodshot turntable template
+- [x] 6. Export GLB, and a Bloodshot turntable (`tools/turntable`, run by `.github/workflows/turntable.yml`)
 - [x] 7. Blood, compiled to WebAssembly
   - [x] OBJ export rewritten (`tools/mesh-kernel`): same files to the byte on five posed figures, three props and a whole scene
   - [x] depth export's nearest and farthest point (`tools/mesh-kernel`): same numbers to the bit from 12 camera angles

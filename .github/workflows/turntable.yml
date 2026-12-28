@@ -1,4 +1,5 @@
-# Renders a Poseify scene as a studio turntable with Bloodshot, by hand only:
+# Renders a Poseify scene as a studio turntable with Bloodshot, by hand only.
+# The video is the run's "turntable" artifact:
 #   gh workflow run turntable.yml -f scene="Fighter holding sword pose"
 name: Turntable
 
@@ -10,10 +11,10 @@ on:
         default: Fighter holding sword pose
       frames:
         description: Frames to render, as pieces run side by side
-        default: '["--from f0 --to f1"]'
+        default: '["--from f0 --to f15","--from f15 --to f30","--from f30 --to f45","--from f45 --to f60","--from f60 --to f75","--from f75 --to f90","--from f90 --to f105","--from f105 --to f120"]'
       quality:
         description: Samples per pixel
-        default: "16"
+        default: "48"
 
 permissions:
   contents: read
@@ -101,7 +102,6 @@ jobs:
           time ./scripts/bloodshot build turntable
           # shellcheck disable=SC2086
           time ./scripts/bloodshot render turntable "$PWD/out/piece-$PIECE.mp4" --size 1080x880 --scale 1 --fps 30 --backend ffmpeg $FRAMES
-          ./target/turntable --still "$PWD/out/still-$PIECE.png" --at f0 --size 1080x880 --scale 1
         env:
           BLOODSHOT_TRACE: cpu
           BLOODSHOT_SPP: ${{ inputs.quality }}
@@ -112,3 +112,21 @@ jobs:
         with:
           name: piece-${{ strategy.job-index }}
           path: bloodshot/out
+
+  join:
+    needs: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: piece-*
+          merge-multiple: true
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          find . -name 'piece-*.mp4' | sort -V | sed "s/.*/file '&'/" > pieces.txt
+          ffmpeg -v error -f concat -safe 0 -i pieces.txt -c copy turntable.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turntable
+          path: turntable.mp4
