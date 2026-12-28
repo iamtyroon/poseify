@@ -25,7 +25,7 @@ One step at a time. Numbers here are measured, never estimated.
   - [x] clip packer (`tools/clip-pack`): all 2,446 clips read back identical
   - [x] packed clips published, and the app plays them
 - [x] 8. baku: seven more heavy props (barrel and sundae kept as they were: one grew, one lost its shape)
-- [ ] 9. Stats video
+- [x] 9. Stats video
 
 ## Numbers
 
@@ -47,3 +47,4 @@ One step at a time. Numbers here are measured, never estimated.
 | OBJ export in Blood, whole scene | 403 ms | 43 ms | five figures and three props, one run in Node |
 | Packing 98 clips, before gzip | 241 ms | 216 ms | median of 10 runs in Node, TypeScript against Blood |
 | Depth range in Blood, 228,657 vertices | 37.0 ms | 8.9 ms | median of 32 runs in Node; TypeScript doing the same steps takes 16.0 ms |
+| OBJ export error in the live app, one pose | 31 cm mean | matches the screen | Mannequin Male, "Adjusting gas mask pose", exported from commit 6b35c913 and from c386b118 |
