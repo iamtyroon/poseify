@@ -13,53 +13,6 @@ export interface ObjExportOptions {
   applyWorldTransform?: boolean;
 }
 
-/** Weighted blend of bone matrices, matching the GPU skinning formula. */
-function accumulateSkinMatrix(
-  target: THREE.Matrix4,
-  skeleton: THREE.Skeleton,
-  skinIndex: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
-  skinWeight: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
-  vertex: number,
-  bindMatrix: THREE.Matrix4,
-  bindMatrixInverse: THREE.Matrix4,
-): void {
-  target.identity();
-  const scratch = new THREE.Matrix4();
-  const position = new THREE.Vector3();
-
-  const base = vertex * 4;
-  for (let b = 0; b < 4; b++) {
-    const weight = skinWeight.getX(base + b);
-    if (weight === 0) continue;
-    const bone = skeleton.bones[skinIndex.getX(base + b)];
-    if (!bone) continue;
-
-    scratch
-      .multiplyMatrices(bindMatrix, bone.matrixWorld)
-      .multiply(bindMatrixInverse);
-    position.setFromMatrixPosition(scratch);
-
-    const e = scratch.elements;
-    const t = target.elements;
-    t[0] += e[0] * weight;
-    t[1] += e[1] * weight;
-    t[2] += e[2] * weight;
-    t[3] += e[3] * weight;
-    t[4] += e[4] * weight;
-    t[5] += e[5] * weight;
-    t[6] += e[6] * weight;
-    t[7] += e[7] * weight;
-    t[8] += e[8] * weight;
-    t[9] += e[9] * weight;
-    t[10] += e[10] * weight;
-    t[11] += e[11] * weight;
-    t[12] += position.x * weight;
-    t[13] += position.y * weight;
-    t[14] += position.z * weight;
-    t[15] += weight;
-  }
-}
-
 /**
  * Serialise an Object3D subtree to OBJ text.
  *
@@ -85,7 +38,6 @@ export function exportObj(
   let normalOffset = 1;
   let uvOffset = 1;
   const v = new THREE.Vector3();
-  const skinMatrix = new THREE.Matrix4();
 
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -98,39 +50,17 @@ export function exportObj(
     const position = geometry?.getAttribute("position");
     if (!geometry || !position) return;
 
-    const skinned = mesh as THREE.SkinnedMesh;
-    const skeleton = skinned.isSkinnedMesh ? skinned.skeleton : null;
-    const bindMatrix = skinned.bindMatrix ?? new THREE.Matrix4();
-    const bindMatrixInverse =
-      skinned.bindMatrixInverse ?? new THREE.Matrix4();
     const worldMatrix = applyWorldTransform
       ? mesh.matrixWorld
       : new THREE.Matrix4();
-
-    const skinIndex = geometry.getAttribute("skinIndex");
-    const skinWeight = geometry.getAttribute("skinWeight");
 
     const index = geometry.getIndex();
     const faceVertexCount = index ? index.count : position.count;
     const transformed = new Float32Array(position.count * 3);
 
     for (let i = 0; i < position.count; i++) {
-      v.fromBufferAttribute(position, i);
-
-      if (skeleton && skinIndex && skinWeight) {
-        accumulateSkinMatrix(
-          skinMatrix,
-          skeleton,
-          skinIndex,
-          skinWeight,
-          i,
-          bindMatrix,
-          bindMatrixInverse,
-        );
-        v.applyMatrix4(skinMatrix);
-      }
-
-      v.applyMatrix4(worldMatrix);
+      // Follows the posed skin, not the rest pose.
+      mesh.getVertexPosition(i, v).applyMatrix4(worldMatrix);
       transformed[i * 3] = v.x;
       transformed[i * 3 + 1] = v.y;
       transformed[i * 3 + 2] = v.z;

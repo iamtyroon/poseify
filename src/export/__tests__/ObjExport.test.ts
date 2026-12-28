@@ -105,7 +105,31 @@ describe("exportObj", () => {
     mesh.skeleton.update();
 
     const posedVerts = parseVertices(exportObj(root));
-    expect(restVerts[0].distanceTo(posedVerts[0])).toBeGreaterThan(0.05);
+    // 3 cm above the head joint, turned by 1 radian.
+    expect(restVerts[0].distanceTo(posedVerts[0])).toBeCloseTo(2 * 0.03 * Math.sin(0.5), 5);
+  });
+
+  it("writes each vertex where the posed skin puts it", () => {
+    // Two bones, 1 m apart, and one vertex 1 m above the upper one.
+    const lower = new THREE.Bone();
+    const upper = new THREE.Bone();
+    upper.position.y = 1;
+    lower.add(upper);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0, 0, 2, 0], 3));
+    geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
+    geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
+    const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+    mesh.add(lower);
+    mesh.updateMatrixWorld(true);
+    mesh.bind(new THREE.Skeleton([lower, upper]));
+
+    const expectVertices = (expected: number[][]) =>
+      parseVertices(exportObj(mesh)).forEach((v, i) =>
+        expect(v.distanceTo(new THREE.Vector3(...expected[i]))).toBeLessThan(1e-5));
+    expectVertices([[0, 0, 0], [0, 1, 0], [0, 2, 0]]);
+    upper.rotation.z = Math.PI / 2;
+    expectVertices([[0, 0, 0], [0, 1, 0], [-1, 1, 0]]);
   });
 
   it("includes UVs and normals only when asked", () => {
