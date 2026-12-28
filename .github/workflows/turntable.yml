@@ -82,10 +82,11 @@ jobs:
           sudo cp -a "$RUNNER_TEMP/ffmpeg/include/." /usr/local/include/
           sudo cp -a "$RUNNER_TEMP"/ffmpeg/lib/lib*.so* /usr/local/lib/
           sudo cp -a "$RUNNER_TEMP"/ffmpeg/bin/* /usr/local/bin/
+          sudo cp -a "$RUNNER_TEMP/wgpu/include/." /usr/local/include/
+          sudo cp -a "$RUNNER_TEMP"/wgpu/lib/libwgpu_native.* /usr/local/lib/
           sudo ldconfig
           mkdir -m 700 "$RUNNER_TEMP/blood-cache"
           {
-            echo "WGPU_HOME=$RUNNER_TEMP/wgpu"
             echo "BLOOD_CACHE_DIR=$RUNNER_TEMP/blood-cache"
             echo "CC=clang-20"
             echo "BLOOD_CC=clang-20"
