@@ -43,6 +43,7 @@ import {
 } from "../export/Exporter";
 import type { RenderPass } from "../export/RenderPasses";
 import { exportSceneObj, type SceneObjSource } from "../export/ObjExport";
+import { exportSceneGlb } from "../export/GlbExport";
 import type { ObjExportResult } from "../export/Exporter";
 import { sourcedLibrary } from "../library/SourcedLibrary";
 import {
@@ -1228,6 +1229,34 @@ export function usePosing() {
    * surprise. Figure-only export stays available as exportObjNow.
    */
   function exportSceneObjNow(): ObjExportResult | null {
+    const sources = exportableObjects();
+    if (!sources) return null;
+    const name = sceneFileName();
+    const text = exportSceneObj(sources, { name });
+    return {
+      filename: `${name}.obj`,
+      text,
+      vertexCount: (text.match(/^v /gm) ?? []).length,
+      faceCount: (text.match(/^f /gm) ?? []).length,
+    };
+  }
+
+  /** The whole visible scene as one posed GLB, with colours. */
+  async function exportSceneGlbNow(): Promise<{ filename: string; data: ArrayBuffer } | null> {
+    const sources = exportableObjects();
+    if (!sources) return null;
+    try {
+      return { filename: `${sceneFileName()}.glb`, data: await exportSceneGlb(sources) };
+    } catch (err) {
+      exportError.value = err instanceof Error ? err.message : String(err);
+      return null;
+    }
+  }
+
+  const sceneFileName = (): string => sceneName.value.replace(/[^\w.-]+/g, "-") || "poseify-scene";
+
+  /** Every visible figure and prop, or null (saying why) when there is none. */
+  function exportableObjects(): SceneObjSource[] | null {
     const sources: SceneObjSource[] = [];
     for (const m of models.value) {
       if (isHidden(m.root)) continue;
@@ -1244,22 +1273,16 @@ export function usePosing() {
       return null;
     }
     exportError.value = null;
-    const text = exportSceneObj(sources, {
-      name: sceneName.value.replace(/[^\w.-]+/g, "-") || "poseify-scene",
-    });
-    return {
-      filename: `${sceneName.value.replace(/[^\w.-]+/g, "-") || "poseify-scene"}.obj`,
-      text,
-      vertexCount: (text.match(/^v /gm) ?? []).length,
-      faceCount: (text.match(/^f /gm) ?? []).length,
-    };
+    return sources;
   }
 
-  /** Trigger a browser download for a PNG data URL or a text payload. */
-  function download(filename: string, payload: string): void {
-    const blob = payload.startsWith("data:")
-      ? dataUrlToBlob(payload)
-      : new Blob([payload], { type: "text/plain" });
+  /** Trigger a browser download for a PNG data URL, a text payload or a binary file. */
+  function download(filename: string, payload: string | ArrayBuffer): void {
+    const blob = typeof payload !== "string"
+      ? new Blob([payload], { type: "application/octet-stream" })
+      : payload.startsWith("data:")
+        ? dataUrlToBlob(payload)
+        : new Blob([payload], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -2709,6 +2732,7 @@ export function usePosing() {
     runExport,
     exportObjNow,
     exportSceneObjNow,
+    exportSceneGlbNow,
     download,
     clearExport,
     poseSearch,

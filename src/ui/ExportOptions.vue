@@ -8,7 +8,7 @@ import { useWorkspace } from "./workspace";
 
 const { posing, workspace } = useWorkspace();
 const {
-  exporting, exportResults, exportError, exportSize, exportTransparent, runExport, exportObjNow, exportSceneObjNow,
+  exporting, exportResults, exportError, exportSize, exportTransparent, runExport, exportObjNow, exportSceneObjNow, exportSceneGlbNow,
   download, clearExport, activeModelId, props, models,
 } = posing;
 const { showToast } = workspace;
@@ -40,6 +40,12 @@ function saveObj(wholeScene: boolean): void {
   const obj = wholeScene ? exportSceneObjNow() : exportObjNow();
   if (!obj) return;
   download(obj.filename, obj.text);
+  showToast("3D model saved");
+}
+async function saveGlb(): Promise<void> {
+  const glb = await exportSceneGlbNow();
+  if (!glb) return;
+  download(glb.filename, glb.data);
   showToast("3D model saved");
 }
 </script>
@@ -77,6 +83,7 @@ function saveObj(wholeScene: boolean): void {
       <button type="button" class="btn primary" :disabled="exporting || (!models.length && !props.length) || !picked.length" @click="runExport(RENDER_PASSES.filter((pass) => picked.includes(pass)))">{{ label }}</button>
       <button type="button" class="btn" :disabled="!activeModelId" @click="saveObj(false)"><UiIcon name="prop" />Save figure as 3D (OBJ)</button>
       <button v-if="props.length || models.length > 1" type="button" class="btn" @click="saveObj(true)"><UiIcon name="scene" />Save whole scene as 3D (OBJ)</button>
+      <button type="button" class="btn" :disabled="!models.length && !props.length" @click="saveGlb"><UiIcon name="scene" />Save whole scene in colour (GLB)</button>
     </template>
   </div>
 </template>
