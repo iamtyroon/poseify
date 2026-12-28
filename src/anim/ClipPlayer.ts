@@ -25,7 +25,6 @@ export interface ClipSummary {
   frameRate: number;
   frameCount: number;
   durationSeconds: number;
-  drivenBones: readonly string[];
   hasTranslation: boolean;
   file: string;
   /** Preview image path relative to the mocap root, when the source shipped one. */

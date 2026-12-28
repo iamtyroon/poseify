@@ -349,7 +349,6 @@ async function main(): Promise<void> {
       frameRate: clip.frameRate,
       frameCount: clip.frameCount,
       durationSeconds: clip.durationSeconds,
-      drivenBones: clip.drivenBones,
       hasTranslation: Boolean(clip.translation),
       file: `clips/${clip.id}.json`,
     };

@@ -127,7 +127,7 @@ for (const file of readdirSync(SOURCE).filter((f) => f.endsWith(".fbx")).sort())
   const name = knownNames.get(id) ?? `Animation ${String(added.length + 1).padStart(4, "0")}`;
   const out = join(MOCAP, "clips", `${id}.json`);
   writeFileSync(out, json.replace(`"name":"${id}"`, `"name":"${name}"`));
-  const { frames: _frames, translation: _t, ...summary } = { ...clip, name };
+  const { frames: _frames, translation: _t, drivenBones: _d, ...summary } = { ...clip, name };
   const gif = join(GIFS, `${id}.gif`);
   const thumb = existsSync(gif) ? `gifs/${id}.gif` : undefined;
   if (thumb) copyFileSync(gif, join(MOCAP, thumb));
