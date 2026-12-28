@@ -6,7 +6,7 @@ import { propTest } from "@anomaly/tear/pbt/vitest";
 import * as THREE from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fakes = vi.hoisted(() => ({ joint: "RightHand", click: (_event: unknown): unknown => undefined, scene: null as unknown }));
+const fakes = vi.hoisted(() => ({ joint: "RightHand", click: (_event: unknown): unknown => undefined, scene: null as unknown, gizmo: null as unknown }));
 
 vi.mock("vue", async (original) => ({ ...(await original<typeof import("vue")>()), onBeforeUnmount: () => {} }));
 
@@ -51,6 +51,19 @@ vi.mock("../../posing/JointHandles", async () => {
       setVisible(): void {}
       setHighlighted(): void {}
       pickBone(): string { return fakes.joint; }
+    },
+  };
+});
+
+vi.mock("../../scene/ObjectState", async (original) => {
+  const real = await original<typeof import("../../scene/ObjectState")>();
+  return {
+    ...real,
+    ObjectController: class extends real.ObjectController {
+      constructor(...args: ConstructorParameters<typeof real.ObjectController>) {
+        super(...args);
+        fakes.gizmo = this;
+      }
     },
   };
 });
@@ -187,6 +200,73 @@ describe("a prop held by a figure", () => {
     const copy = world(posing.props.value[1].root);
     expect(copy.scale).toBeCloseTo(before.scale, 4);
     expect(copy.position.distanceTo(before.position)).toBeLessThan(2);
+  });
+});
+
+describe("moving a held prop with the gizmo", () => {
+  /** Drag the object gizmo by a world-space offset, as the pointer does. */
+  function drag(by: THREE.Vector3): void {
+    const gizmo = fakes.gizmo as { mode: string; pivot: THREE.Object3D; applyPivotTransform(): void };
+    gizmo.pivot.position.add(by);
+    gizmo.applyPivotTransform();
+    posing.commit();
+  }
+
+  it("follows the pointer in metres and survives undo, redo and reopening", async () => {
+    const sword = holdSword();
+    posing.selectObject(sword.id);
+    const wanted = world(sword.root).position.add(new THREE.Vector3(0.3, 0.2, -0.1));
+    drag(new THREE.Vector3(0.3, 0.2, -0.1));
+    const now = () => world(posing.props.value[0].root).position.distanceTo(wanted);
+    expect(now()).toBeLessThan(1e-3);
+    posing.undo();
+    await settle();
+    posing.redo();
+    await settle();
+    expect(now()).toBeLessThan(1e-3);
+    const text = sceneToJson(posing.captureScene());
+    await posing.importSceneFile({ text: async () => text } as File);
+    expect(now()).toBeLessThan(1e-3);
+    expect(holder(posing.props.value[0].root)).toBe(1);
+  });
+});
+
+describe("graphics memory", () => {
+  /** Count how many of an object's geometries and materials are released. */
+  function watchRelease(root: THREE.Object3D) {
+    let left = 0;
+    root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const part of [o.geometry, o.material as THREE.Material]) {
+        left += 1;
+        part.addEventListener("dispose", () => { left -= 1; });
+      }
+    });
+    expect(left).toBeGreaterThan(0);
+    return () => left;
+  }
+
+  it("is released when a figure or prop is removed", () => {
+    const sword = holdSword();
+    const [, figure] = posing.models.value;
+    const prop = watchRelease(sword.root);
+    posing.removeProp(sword.id);
+    expect(prop()).toBe(0);
+    const body = watchRelease(figure.root);
+    posing.removeModel(figure.instanceId);
+    expect(body()).toBe(0);
+  });
+
+  it("is released when a figure is swapped or another scene is opened", async () => {
+    const [first, second] = posing.models.value;
+    const swapped = watchRelease(first.root);
+    const replaced = watchRelease(second.root);
+    const text = sceneToJson(posing.captureScene());
+    posing.selectObject(first.instanceId);
+    await posing.swapSelectedModel(MODEL_CATALOG[3]);
+    expect(swapped()).toBe(0);
+    await posing.importSceneFile({ text: async () => text } as File);
+    expect(replaced()).toBe(0);
   });
 });
 

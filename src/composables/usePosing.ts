@@ -109,6 +109,7 @@ import {
 import {
   ObjectController,
   clearObjectColor,
+  disposeObject,
   duplicateOffset,
   isHidden,
   isLocked,
@@ -316,6 +317,11 @@ export function usePosing() {
     return !!prop.attach && model.skeleton.getBone(prop.attach.bone) === prop.root.parent;
   }
 
+  /** The attach record with the prop's place now: the gizmo may have moved it. */
+  function heldAt(attach: PropAttach, prop: PlacedProp): PropAttach {
+    return { ...attach, offset: prop.root.position.toArray() };
+  }
+
   /** Replace the selected figure, keeping its pose, place and attached props. */
   async function swapSelectedModel(config: CatalogEntry): Promise<PosedModel> {
     const old = models.value.find((m) => m.instanceId === selectedObjectId.value);
@@ -327,11 +333,13 @@ export function usePosing() {
       next.skeleton.applyPose(old.skeleton.getPose());
       for (const prop of props.value) {
         if (!prop.attach || !isHolding(old, prop)) continue;
+        prop.attach = heldAt(prop.attach, prop);
         if (applySavedAttach(prop.root, next.skeleton.getBone(prop.attach.bone), prop.attach)) continue;
         viewport.value?.scene.attach(prop.root);
         prop.attach = null;
       }
       viewport.value?.scene.remove(old.root);
+      disposeObject(old.root);
       // Take the old figure's slot, so the order in the scene does not change.
       models.value = models.value
         .filter((m) => m !== next)
@@ -380,6 +388,7 @@ export function usePosing() {
       triggerRef(props);
     }
     vp.scene.remove(posed.root);
+    disposeObject(posed.root);
     models.value = models.value.filter((m) => m.instanceId !== posed.instanceId);
     anchors.value = anchors.value.filter((a) => a.figure !== posed.instanceId);
     if (activeModelId.value === posed.instanceId) setActive(null);
@@ -1729,6 +1738,7 @@ export function usePosing() {
     if (!placed || !vp) return;
     // An attached prop is a child of a bone, not of the scene.
     placed.root.removeFromParent();
+    disposeObject(placed.root);
     if (attachModeFor.value === id) stopAttachMode();
     props.value = props.value.filter((p) => p.id !== id);
     anchors.value = anchors.value.filter((a) => a.target.kind !== "prop" || a.target.id !== id);
@@ -2108,7 +2118,7 @@ export function usePosing() {
           scale: [p.root.scale.x, p.root.scale.y, p.root.scale.z],
         },
         state: readObjectState(p.root),
-        attach: p.attach ? { ...p.attach, model: models.value.findIndex((m) => isHolding(m, p)) } : undefined,
+        attach: p.attach ? { ...heldAt(p.attach, p), model: models.value.findIndex((m) => isHolding(m, p)) } : undefined,
       })),
       camera: vp
         ? {
@@ -2231,13 +2241,19 @@ export function usePosing() {
     endClip();
     const selectedIndex = Math.max(0, models.value.findIndex((m) => m.instanceId === activeModelId.value));
 
-    for (const m of models.value) vp.scene.remove(m.root);
     // An attached prop hangs from a bone, not from the scene.
-    for (const p of props.value) p.root.removeFromParent();
+    const reused = new Set([...figures, ...objects].map((part) => part.root));
+    for (const { root } of [...props.value, ...models.value]) {
+      root.removeFromParent();
+      if (!reused.has(root)) disposeObject(root);
+    }
     models.value = [];
     props.value = [];
     if (!restoring) {
-      for (const plane of imagePlanes.value) vp.scene.remove(plane.mesh);
+      for (const plane of imagePlanes.value) {
+        vp.scene.remove(plane.mesh);
+        disposeObject(plane.mesh);
+      }
       imagePlanes.value = [];
     }
     selectedPropId.value = null;

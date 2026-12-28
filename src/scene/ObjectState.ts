@@ -183,6 +183,11 @@ export class ObjectController {
   /** Apply gizmo deltas to the real object while keeping pivot at its center. */
   private applyPivotTransform(): void {
     if (!this.target) return;
+    // The gizmo works in world space; a held prop's own transform is in its
+    // bone's. Step out to world space for the edit, then back in.
+    const { parent } = this.target;
+    parent?.updateWorldMatrix(true, false);
+    if (parent) this.target.applyMatrix4(parent.matrixWorld);
     if (this.mode === "translate") {
       this.target.position.add(
         new THREE.Vector3().subVectors(this.pivot.position, this.lastPosition),
@@ -205,6 +210,7 @@ export class ObjectController {
       this.target.scale.multiply(ratio);
       this.target.position.sub(this.lastPosition).multiply(ratio).add(this.lastPosition);
     }
+    if (parent) this.target.applyMatrix4(parent.matrixWorld.clone().invert());
 
     this.target.updateWorldMatrix(true, true);
     this.pivot.position.copy(this.target.localToWorld(this.centerOffset.clone()));
@@ -275,6 +281,20 @@ export class ObjectController {
       else material?.dispose();
     });
   }
+}
+
+/** Free an object's graphics memory. Anything it shared is uploaded again when next drawn. */
+export function disposeObject(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    const mesh = child as THREE.SkinnedMesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry.dispose();
+    if (mesh.isSkinnedMesh) mesh.skeleton.dispose();
+    for (const material of [mesh.material].flat()) {
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+      material.dispose();
+    }
+  });
 }
 
 // ------------------------------------------------------------ show / lock / colour
