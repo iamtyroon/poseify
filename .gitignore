@@ -25,3 +25,6 @@ dev.log
 
 # Asset drop folder for files still to be sorted into the library.
 /missing stuff/
+
+# Counterexamples saved by tear, replayed on the next local run.
+.tear-failures/

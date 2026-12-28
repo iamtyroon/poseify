@@ -1,10 +1,12 @@
 // Props held in a figure's hand, driven through the real usePosing. Only the
 // WebGL viewport, the pointer picking and the model download are faked.
 
+import { gen, property } from "@anomaly/tear/pbt";
+import { propTest } from "@anomaly/tear/pbt/vitest";
 import * as THREE from "three";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fakes = vi.hoisted(() => ({ joint: "RightHand", click: (_event: unknown): unknown => undefined }));
+const fakes = vi.hoisted(() => ({ joint: "RightHand", click: (_event: unknown): unknown => undefined, scene: null as unknown }));
 
 vi.mock("vue", async (original) => ({ ...(await original<typeof import("vue")>()), onBeforeUnmount: () => {} }));
 
@@ -24,7 +26,7 @@ vi.mock("../../renderer/Viewport", async () => {
       environment = {
         getFov: () => 50, setFov: () => {}, getLight: () => ({}), setLight: () => {}, getGrid: () => ({}), setGrid: () => {},
       };
-      start(): void {}
+      start(): void { fakes.scene = this.scene; }
     },
   };
 });
@@ -107,14 +109,16 @@ function holdSword() {
   return sword;
 }
 
-beforeEach(async () => {
+async function openWithTwoFigures(): Promise<void> {
   vi.stubGlobal("window", {});
   posing = usePosing();
   posing.mount.value = {} as HTMLDivElement;
   posing.init();
   for (const config of MODEL_CATALOG.slice(0, 2)) await posing.attachModel(config);
   posing.setActive(posing.models.value[1].instanceId);
-});
+}
+
+beforeEach(openWithTwoFigures);
 
 describe("a prop held by a figure", () => {
   it("leaves the scene when it is deleted", () => {
@@ -185,3 +189,132 @@ describe("a prop held by a figure", () => {
     expect(copy.position.distanceTo(before.position)).toBeLessThan(2);
   });
 });
+
+// ------------------------------------------------- any order of actions (tear)
+
+const ACTIONS = [
+  "addProp", "hold", "detach", "deleteProp", "duplicateProp", "turnHips",
+  "addFigure", "swapFigure", "duplicateFigure", "removeFigure",
+] as const;
+const step = gen.record({ action: gen.constantFrom(...ACTIONS), prop: gen.int(0, 3), figure: gen.int(0, 3) });
+type Step = { action: (typeof ACTIONS)[number]; prop: number; figure: number };
+
+/** Do one editor action. False when there is nothing to do it to. */
+async function perform({ action, prop: p, figure: f }: Step): Promise<boolean> {
+  const { models, props } = posing;
+  const prop = props.value[p % props.value.length];
+  const figure = models.value[f % models.value.length];
+  switch (action) {
+    case "addProp":
+      return !!posing.addProp(findProp("sword")!);
+    case "addFigure":
+      if (models.value.length > 3) return false;
+      return !!(await posing.attachModel(MODEL_CATALOG[f]));
+    case "deleteProp":
+      if (!prop) return false;
+      posing.removeProp(prop.id);
+      return true;
+    case "duplicateProp":
+      if (!prop) return false;
+      posing.selectObject(prop.id);
+      posing.duplicateSelectedObject();
+      return true;
+    case "detach":
+      return !!prop?.attach && posing.toggleAttachToJoint(prop.id);
+    case "hold":
+      if (!prop || prop.attach || !figure) return false;
+      posing.setActive(figure.instanceId);
+      posing.toggleAttachToJoint(prop.id);
+      fakes.click({ clientX: 0, clientY: 0 });
+      return true;
+  }
+  if (!figure) return false;
+  posing.setActive(figure.instanceId);
+  posing.selectObject(figure.instanceId);
+  if (action === "removeFigure") posing.removeModel(figure.instanceId);
+  else if (action === "duplicateFigure") {
+    if (models.value.length > 3) return false;
+    posing.duplicateSelectedObject();
+  } else if (action === "swapFigure") {
+    // Swapping for the same model changes nothing, so it is not an undo step.
+    await posing.swapSelectedModel(MODEL_CATALOG.filter((m) => m.id !== figure.config.id)[f]);
+  } else {
+    figure.skeleton.rotateBone("Hips", new THREE.Euler(0, 0.4, 0.2));
+    posing.commit();
+  }
+  return true;
+}
+
+/** What the artist sees: every figure and prop, where it is, and who holds it. */
+function look() {
+  (fakes.scene as THREE.Scene).updateMatrixWorld(true);
+  return {
+    figures: posing.models.value.map((m) => ({
+      id: m.config.id, at: [...m.root.matrixWorld.elements, ...m.skeleton.getBone("RightHand")!.matrixWorld.elements],
+    })),
+    props: posing.props.value.map((p) => ({ holder: holder(p.root), bone: p.attach?.bone ?? null, at: p.root.matrixWorld.elements.slice() })),
+  };
+}
+
+function expectSame(actual: ReturnType<typeof look>, expected: ReturnType<typeof look>, when: string): void {
+  const names = (l: typeof actual) => ({ figures: l.figures.map((m) => m.id), props: l.props.map(({ holder: h, bone }) => ({ h, bone })) });
+  expect(names(actual), when).toEqual(names(expected));
+  const numbers = (l: typeof actual) => [...l.figures, ...l.props].flatMap((o) => o.at);
+  const wanted = numbers(expected);
+  const off = Math.max(0, ...numbers(actual).map((n, i) => Math.abs(n - wanted[i])));
+  expect(off, `${when}: something moved`).toBeLessThan(1e-3);
+}
+
+function expectNothingLost(): void {
+  let swords = 0;
+  (fakes.scene as THREE.Scene).traverse((o) => { if (o.name === "prop_sword") swords += 1; });
+  expect(swords, "props in the scene match the list").toBe(posing.props.value.length);
+  for (const p of posing.props.value) {
+    expect(isInScene(p.root), "every listed prop is in the scene").toBe(true);
+    expect(holder(p.root) >= 0, "a prop is marked held exactly when a figure holds it").toBe(!!p.attach);
+  }
+}
+
+propTest(
+  "no order of actions loses, moves or re-homes a prop",
+  { timeout: 120_000 },
+  property(gen.array(step, { minLength: 1, maxLength: 10 }), async (steps) => {
+    await openWithTwoFigures();
+    for (const next of steps as Step[]) {
+      const before = look();
+      if (!(await perform(next))) continue;
+      expectNothingLost();
+      const after = look();
+      posing.undo();
+      await settle();
+      expectNothingLost();
+      expectSame(look(), before, `undo ${next.action}`);
+      posing.redo();
+      await settle();
+      expectSame(look(), after, `redo ${next.action}`);
+    }
+    const saved = look();
+    const text = sceneToJson(posing.captureScene());
+    await posing.importSceneFile({ text: async () => text } as File);
+    expectSame(look(), saved, "save and reopen");
+  }),
+);
+
+propTest(
+  "acting while an undo is still loading loses nothing",
+  { timeout: 120_000 },
+  property(gen.array(step, { minLength: 1, maxLength: 4 }), step, async (steps, during) => {
+    await openWithTwoFigures();
+    for (const next of steps as Step[]) await perform(next);
+    posing.undo();
+    await perform(during as Step);
+    await settle();
+    expectNothingLost();
+    const after = look();
+    posing.undo();
+    await settle();
+    posing.redo();
+    await settle();
+    expectSame(look(), after, `undo and redo after ${(during as Step).action}`);
+  }),
+);

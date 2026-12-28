@@ -21,6 +21,8 @@
     "three": "^0.169.0"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
+    "@hona/strobe": "^0.44.1",
     "@types/node": "^22.7.5",
     "@types/three": "^0.169.0",
     "@vitejs/plugin-vue": "^6.0.1",

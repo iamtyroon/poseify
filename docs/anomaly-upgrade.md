@@ -3,7 +3,9 @@
 One step at a time. Numbers here are measured, never estimated.
 
 - [x] 1. Save the OBJ export and held-prop fixes
-- [ ] 2. tear: random action sequences over props, figures, undo and saved scenes
+- [x] 2. tear: random action sequences over props, figures, undo and saved scenes
+  - found: a prop added while an undo was still loading was lost (fixed)
+  - found while fixing it: removing a figure while its swap was loading left a stray figure (fixed)
 - [ ] 3. strobe: baselines, then the remaining fixes
   - [ ] held-prop gizmo
   - [ ] free graphics memory of removed figures
