@@ -1,0 +1,83 @@
+/// Poseify turntable. A scene exported from Poseify turns once on a studio floor.
+/// Reads target/pose.glb, made by tools/turntable/export.mjs in the Poseify repository.
+namespace bloodshot.turntable
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv const MODEL: str = "target/pose.glb"
+priv const TURN_MS: u64 = 4000
+
+pub struct Turntable {
+    priv parts: Vec<bloodshot.GlbInstance3D>
+    priv sweep: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+}
+
+/// One figure in glazed porcelain, exported first; its props in steel and brass by turns.
+priv fn finish(part: u64) -> bloodshot.Material3D {
+    if part == 0 {
+        bloodshot.Material3D {
+            albedo: v(0.62, 0.59, 0.54), roughness: 0.42, base_ior: 1.46
+            clearcoat: 0.35, coat_roughness: 0.18, coat_ior: 1.49
+        }
+    } else if part % 2 == 1 {
+        bloodshot.Material3D { albedo: v(0.62, 0.64, 0.67), metallic: 1.0, roughness: 0.24 }
+    } else {
+        bloodshot.Material3D { albedo: v(0.76, 0.39, 0.122), metallic: 1.0, roughness: 0.3 }
+    }
+}
+
+impl bloodshot.Painter for Turntable {
+    fn draw(r: Turntable, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("turntable", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let lens = bloodshot.Camera3D.photograph(bloodshot.v3(0.0, 1.3, 5.4), bloodshot.v3(0.0, 0.93, 0.0), 5.2, 0.24, 0.53, 8.0)
+            stage.scene3d.begin(lens, bloodshot.Trace3D {
+                spp: 32u32, bounces: 4u32, denoise_passes: 3u32, coverage_filter: 0.62
+                environment: bloodshot.v3(0.032, 0.036, 0.045), exposure: 1.15
+            })
+            let turn = bloodshot.secs(sample.t_ns) * 1000.0 / TURN_MS.to_f32() * 2.0 * std.f32.PI
+            let table = bloodshot.Transform3D {}.yaw(turn)
+            for i in 0..r.parts.len() {
+                stage.scene3d.instance(r.parts[i].part.mesh, table.compose(r.parts[i].world), finish(i))
+            }
+            stage.scene3d.instance(r.sweep, bloodshot.Transform3D {}, bloodshot.Material3D {
+                albedo: bloodshot.v3(0.03, 0.036, 0.05), roughness: 0.6
+            })
+            let up = bloodshot.v3(0.0, 1.0, 0.0)
+            let chest = bloodshot.v3(0.0, 1.1, 0.0)
+            stage.scene3d.area_light(r.card, bloodshot.v3(-3.6, 5.0, 3.6), chest, up, 3.4, 4.6, bloodshot.v3(300.0, 276.0, 228.0))
+            stage.scene3d.area_light(r.card, bloodshot.v3(3.9, 4.1, -2.0), chest, up, 1.2, 4.4, bloodshot.v3(190.0, 220.0, 270.0))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.03, bloom_threshold: 1.45, bloom_intensity: 0.042
+                bloom_radius_px: 18.0, vignette: 0.16
+            })
+        }
+    }
+}
+
+pub fn turntable_scene() -> bloodshot.Scene<Turntable> needs { std.sys.Fs } fails { bloodshot.Error, std.sys.IoError } {
+    let g = bloodshot.Geometry3D {}
+    let data = std.sys.Fs.read(MODEL)?
+    let parts = g.glb_scene(data)?
+    let rig = Turntable {
+        parts: move parts
+        sweep: g.add(bloodshot.Mesh3D.cyclorama(30.0, 10.0, -8.0, 3.6, 12.0))
+        card: g.add(bloodshot.Mesh3D.panel())
+    }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Turn")
+    seq.seek(bloodshot.ms(TURN_MS))
+    bloodshot.Scene<Turntable> {
+        title: "Poseify turntable", duration_ns: bloodshot.ms(TURN_MS), rig: move rig, geometry: move g
+        spec: bloodshot.CanvasSpec.hd1080p60(), tl: seq.compile_timeline()?, audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(turntable_scene()?) } catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("Turntable: cannot read $MODEL"); 1u8 }
+            e => { std.sys.Stdio.eprintln("Turntable: ${e.detail}"); 1u8 }
+        }
+    }
+}
