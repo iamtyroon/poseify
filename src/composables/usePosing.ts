@@ -320,7 +320,7 @@ export function usePosing() {
   async function swapSelectedModel(config: CatalogEntry): Promise<PosedModel> {
     const old = models.value.find((m) => m.instanceId === selectedObjectId.value);
     const next = await loadPosedModel(config);
-    if (old) {
+    if (old && models.value.includes(old)) {
       next.root.position.copy(old.root.position);
       next.root.quaternion.copy(old.root.quaternion);
       next.root.updateMatrixWorld(true);
@@ -2132,6 +2132,7 @@ export function usePosing() {
 
   /** Record the current state so the change can be undone. Call AFTER a change. */
   function commit(): void {
+    edits += 1;
     history.push(captureScene());
     sceneSaved.value = false;
     canUndo.value = history.canUndo;
@@ -2157,6 +2158,9 @@ export function usePosing() {
 
   // Rebuilds load files, so two quick undos must queue rather than interleave.
   let rebuilding: Promise<void> = Promise.resolve();
+  // Counts edits, so an undo whose files are still loading can tell that the
+  // artist has moved on, and leave the newer work alone.
+  let edits = 0;
 
   /**
    * Rebuild the scene from data. `restoring` (undo and redo) reuses the live
@@ -2164,7 +2168,9 @@ export function usePosing() {
    * because history does not record changes to those.
    */
   function applyScene(state: SceneState, restoring = false): Promise<void> {
-    rebuilding = rebuilding.catch(() => undefined).then(() => rebuildScene(state, restoring));
+    edits += 1;
+    const edit = edits;
+    rebuilding = rebuilding.catch(() => undefined).then(() => rebuildScene(state, restoring, edit));
     return rebuilding;
   }
 
@@ -2174,13 +2180,55 @@ export function usePosing() {
     return index < 0 ? undefined : pool.splice(index, 1)[0];
   }
 
-  async function rebuildScene(state: SceneState, restoring: boolean): Promise<void> {
-    const vp = viewport.value;
-    if (!vp) return;
-    sceneError.value = null;
-    endClip();
+  /** Bring in everything a scene needs; the scene on screen is not touched. */
+  async function loadSceneParts(state: SceneState, restoring: boolean, renderer: THREE.WebGLRenderer) {
     const liveModels = restoring ? [...models.value] : [];
     const liveProps = restoring ? [...props.value] : [];
+    const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+    const figures = state.models.map(async (spec) => {
+      const config = findModel(spec.id) ?? uploadedConfigs.get(spec.id);
+      if (!config) return { spec, missing: spec.id };
+      const live = takeLive(liveModels, spec.id);
+      try {
+        return { spec, config, live, root: live?.root ?? (await loadModel(config, { renderer })).root };
+      } catch (err) {
+        // Surface why a model failed rather than only reporting it missing:
+        // a silently empty scene is the hardest kind of bug to diagnose.
+        return { spec, missing: `${spec.id} (${reason(err)})` };
+      }
+    });
+
+    const objects = state.props.map(async (spec) => {
+      const imported = spec.id ? importedProps.get(spec.id) : undefined;
+      const config = spec.id ? findProp(spec.id) ?? imported?.config : undefined;
+      if (!config) return { spec, missing: spec.id ?? spec.name ?? "prop" };
+      const live = takeLive(liveProps, config.id);
+      try {
+        if (live) return { spec, config, live, root: live.root };
+        if (imported) return { spec, config, root: imported.root.clone(true) };
+        if (config.procedural) return { spec, config, root: buildProp(config.procedural) };
+        if (!config.path) return { spec, missing: config.name };
+        const { loadModelFromURL } = await import("../models/ModelLoader");
+        return { spec, config, root: flattenLibraryProp((await loadModelFromURL(config.path, { renderer })).root) };
+      } catch {
+        return { spec, missing: config.name };
+      }
+    });
+
+    return { figures: await Promise.all(figures), objects: await Promise.all(objects) };
+  }
+
+  async function rebuildScene(state: SceneState, restoring: boolean, edit: number): Promise<void> {
+    const vp = viewport.value;
+    if (!vp) return;
+    const { figures, objects } = await loadSceneParts(state, restoring, vp.renderer);
+    // Nothing below waits, so no click can land on a half-built scene.
+    if (restoring && edit !== edits) return;
+    edits += 1;
+
+    sceneError.value = null;
+    endClip();
     const selectedIndex = Math.max(0, models.value.findIndex((m) => m.instanceId === activeModelId.value));
 
     for (const m of models.value) vp.scene.remove(m.root);
@@ -2201,25 +2249,23 @@ export function usePosing() {
     // By saved entry, not position: a figure that fails to load shifts the rest.
     const loaded = new Map<SceneState["models"][number], PosedModel>();
 
-    for (const spec of state.models) {
-      const config = findModel(spec.id) ?? uploadedConfigs.get(spec.id);
-      if (!config) {
-        missing.push(spec.id);
+    for (const figure of figures) {
+      if (figure.root === undefined) {
+        missing.push(figure.missing);
         continue;
       }
+      const { spec, config, live, root } = figure;
       try {
-        const live = takeLive(liveModels, spec.id);
-        const built = live ?? (await loadModel(config, { renderer: vp.renderer }));
-        built.root.position.fromArray(spec.transform.position);
-        built.root.quaternion.fromArray(spec.transform.rotation);
-        built.root.scale.fromArray(spec.transform.scale);
-        vp.scene.add(built.root);
+        root.position.fromArray(spec.transform.position);
+        root.quaternion.fromArray(spec.transform.rotation);
+        root.scale.fromArray(spec.transform.scale);
+        vp.scene.add(root);
 
         // Show/Lock/Colour restore before the skeleton binds so a hidden
         // figure is never briefly rendered at full opacity on load.
-        restoreObjectState(built.root, spec.state);
+        restoreObjectState(root, spec.state);
 
-        const skeleton = live?.skeleton ?? new PosableSkeleton(built.root, config, {
+        const skeleton = live?.skeleton ?? new PosableSkeleton(root, config, {
           requireHands: false,
           bindHands: true,
         });
@@ -2228,42 +2274,23 @@ export function usePosing() {
         const posed: PosedModel = {
           config,
           skeleton,
-          root: built.root,
+          root,
           instanceId: live?.instanceId ?? nextInstanceId(config.id),
         };
         models.value = [...models.value, posed];
         loaded.set(spec, posed);
       } catch (err) {
-        // Surface why a model failed rather than only reporting it missing:
-        // a silently empty scene is the hardest kind of bug to diagnose.
+        vp.scene.remove(root);
         missing.push(`${spec.id} (${err instanceof Error ? err.message : String(err)})`);
       }
     }
 
-    for (const spec of state.props) {
-      const imported = spec.id ? importedProps.get(spec.id) : undefined;
-      const config = spec.id ? findProp(spec.id) ?? imported?.config : undefined;
-      if (!config) {
-        missing.push(spec.id ?? spec.name ?? "prop");
+    for (const object of objects) {
+      if (object.root === undefined) {
+        missing.push(object.missing);
         continue;
       }
-      const live = takeLive(liveProps, config.id);
-      let root: THREE.Object3D;
-      try {
-        if (live) root = live.root;
-        else if (imported) root = imported.root.clone(true);
-        else if (config.procedural) root = buildProp(config.procedural);
-        else if (config.path) {
-          const { loadModelFromURL } = await import("../models/ModelLoader");
-          root = flattenLibraryProp((await loadModelFromURL(config.path, { renderer: vp.renderer })).root);
-        } else {
-          missing.push(config.name);
-          continue;
-        }
-      } catch {
-        missing.push(config.name);
-        continue;
-      }
+      const { spec, config, live, root } = object;
       root.position.fromArray(spec.transform.position);
       root.quaternion.fromArray(spec.transform.rotation);
       root.scale.fromArray(spec.transform.scale);
