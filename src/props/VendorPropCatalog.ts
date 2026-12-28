@@ -20,7 +20,7 @@ export interface VendorPropEntry {
 export const VENDOR_PROP_BASE = asset("reference/library/props");
 
 export const VENDOR_PROP_CATALOG: readonly VendorPropEntry[] = [
-  { id: "source_linstock", name: "Linstock", family: "Historical props", tags: ["linstock"], slug: "Cannon_Tool5_Linstock", file: "Cannon_Tool5_Linstock.fbx", premium: false, hasThumb: true },
+  { id: "source_linstock", name: "Linstock", family: "Historical props", tags: ["linstock"], slug: "Cannon_Tool5_Linstock", file: "Cannon_Tool5_Linstock.glb", premium: false, hasThumb: true },
   { id: "v602", name: "Abadoned Cargo Truck2 ", family: "Environment,Post-Apocalyptic,Transport", tags: ["cargo", "truck2", "abadoned"], slug: "cargo_truck2_abadoned", file: "cargo_truck2_abadoned.fbx", premium: false, hasThumb: true },
   { id: "v85", name: "Acoustic Guitar", family: "Music", tags: ["acoustic", "guitar"], slug: "acoustic_guitar", file: "acoustic_guitar.fbx", premium: false, hasThumb: true },
   { id: "v389", name: "Aerostat", family: "Environment", tags: ["aerostat"], slug: "aerostat", file: "aerostat.fbx", premium: true, hasThumb: true },

@@ -1,6 +1,6 @@
 # Tech spec: assets on a CDN and community uploads
 
-Status: Part A shipped (dataset `Tesfaalem/poseify-assets`, pinned `c82723b32da05702b8ff476c36f8d51d86854e29`; app on GitHub Pages) · Part B later · Owner: Tyroon · Last updated: 2026-12-15
+Status: Part A shipped (dataset `Tesfaalem/poseify-assets`, pinned `31b68e04aaecb9d06826335eadcc5304e30f2e19`; app on GitHub Pages) · Part B later · Owner: Tyroon · Last updated: 2026-12-15
 
 ## 1. Summary
 

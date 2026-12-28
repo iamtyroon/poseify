@@ -15,9 +15,9 @@ One step at a time. Numbers here are measured, never estimated.
   - [x] rest the renderer when nothing moves (found by strobe)
   - [ ] timed strobe comparison against 6b35c913
 - [ ] 4. Bloodshot: trial on Windows
-- [ ] 5. baku: simplify the one prop that needs it
+- [x] 5. baku: simplify the one prop that needs it
   - converting every prop to GLB is dropped: a 60-prop sample grew from 2.8 MB to 7.8 MB
-  - [ ] publish the simplified Linstock (needs the dataset owner's OK)
+  - [x] publish the simplified Linstock
 - [ ] 6. Export GLB, and a Bloodshot turntable template
 - [ ] 7. Stats video
 

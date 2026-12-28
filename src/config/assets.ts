@@ -6,7 +6,7 @@
 // and public/thumbs) ships with the app and is served from the site itself.
 
 export const ASSET_DATASET = "Tesfaalem/poseify-assets";
-export const ASSET_REVISION = "c82723b32da05702b8ff476c36f8d51d86854e29";
+export const ASSET_REVISION = "31b68e04aaecb9d06826335eadcc5304e30f2e19";
 const DEFAULT_BASE = `https://huggingface.co/datasets/${ASSET_DATASET}/resolve/${ASSET_REVISION}`;
 
 /** "" = serve data from this checkout's public/ folder (offline / asset authoring). */
