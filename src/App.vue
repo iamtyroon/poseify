@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from "vue";
 import { usePosing } from "./composables/usePosing";
 import LibraryPanel from "./ui/LibraryPanel.vue";
 import ModelDock from "./ui/ModelDock.vue";
@@ -18,10 +18,11 @@ provide(POSING, posing);
 provide(WORKSPACE, workspace);
 
 const {
-  mount, init, loadClips, refreshSavedScenes, handleShortcutKey, loadingId, error, undo,
+  init, loadClips, refreshSavedScenes, handleShortcutKey, loadingId, error, undo,
   attachModeActive, attachError, attachStatus, addImagePlane, settingsOpen,
   activeClipId, playing, clipTime, clipDuration, togglePlayback, seekClip, closeClip,
 } = posing;
+const viewportEl = useTemplateRef<HTMLDivElement>("viewportEl");
 const { library, tool, toast, showToast, isEmpty } = workspace;
 
 const PHONE = matchMedia("(max-width: 720px)");
@@ -49,6 +50,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 onMounted(() => {
+  posing.mount.value = viewportEl.value;
   init();
   void loadClips();
   refreshSavedScenes();
@@ -75,7 +77,7 @@ function keepFrame(): void {
 
 <template>
   <div class="app" :class="{ 'has-library': library, 'has-tool': tool, phone: isPhone }">
-    <div ref="mount" class="viewport"></div>
+    <div ref="viewportEl" class="viewport"></div>
     <input ref="imageFile" type="file" accept="image/*" hidden @change="onImageFile" />
 
     <StartScreen v-if="isEmpty && !library && !loadingId" />

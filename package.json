@@ -25,13 +25,13 @@
     "@hona/strobe": "^0.44.1",
     "@types/node": "^22.7.5",
     "@types/three": "^0.169.0",
-    "@vitejs/plugin-vue": "^6.0.1",
-    "playwright-core": "^1.66.0",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "playwright-core": "^1.66.1",
     "sharp": "^0.35.6",
     "typescript": "^5.6.3",
-    "vite": "^7.1.0",
-    "vitest": "^3.2.4",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2",
     "vue": "^3.5.12",
-    "vue-tsc": "^2.1.10"
+    "vue-tsc": "^3.4.5"
   }
 }
