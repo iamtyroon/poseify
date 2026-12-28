@@ -95,6 +95,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Build and render
         run: |
+          mkdir -p src/examples/studies
           cp ../poseify/tools/turntable/turntable.blood src/examples/studies/
           mkdir -p out
           time ./scripts/bloodshot build turntable
