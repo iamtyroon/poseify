@@ -133,6 +133,14 @@ async function openWithTwoFigures(): Promise<void> {
 
 beforeEach(openWithTwoFigures);
 
+/** Drag the object gizmo by a world-space offset, as the pointer does. */
+function drag(by: THREE.Vector3): void {
+  const gizmo = fakes.gizmo as { mode: string; pivot: THREE.Object3D; applyPivotTransform(): void };
+  gizmo.pivot.position.add(by);
+  gizmo.applyPivotTransform();
+  posing.commit();
+}
+
 describe("a prop held by a figure", () => {
   it("leaves the scene when it is deleted", () => {
     const sword = holdSword();
@@ -204,14 +212,6 @@ describe("a prop held by a figure", () => {
 });
 
 describe("moving a held prop with the gizmo", () => {
-  /** Drag the object gizmo by a world-space offset, as the pointer does. */
-  function drag(by: THREE.Vector3): void {
-    const gizmo = fakes.gizmo as { mode: string; pivot: THREE.Object3D; applyPivotTransform(): void };
-    gizmo.pivot.position.add(by);
-    gizmo.applyPivotTransform();
-    posing.commit();
-  }
-
   it("follows the pointer in metres and survives undo, redo and reopening", async () => {
     const sword = holdSword();
     posing.selectObject(sword.id);
@@ -273,7 +273,7 @@ describe("graphics memory", () => {
 // ------------------------------------------------- any order of actions (tear)
 
 const ACTIONS = [
-  "addProp", "hold", "detach", "deleteProp", "duplicateProp", "turnHips",
+  "addProp", "hold", "detach", "moveProp", "deleteProp", "duplicateProp", "turnHips",
   "addFigure", "swapFigure", "duplicateFigure", "removeFigure",
 ] as const;
 const step = gen.record({ action: gen.constantFrom(...ACTIONS), prop: gen.int(0, 3), figure: gen.int(0, 3) });
@@ -293,6 +293,11 @@ async function perform({ action, prop: p, figure: f }: Step): Promise<boolean> {
     case "deleteProp":
       if (!prop) return false;
       posing.removeProp(prop.id);
+      return true;
+    case "moveProp":
+      if (!prop) return false;
+      posing.selectObject(prop.id);
+      drag(new THREE.Vector3(0.2, 0.1, 0));
       return true;
     case "duplicateProp":
       if (!prop) return false;
