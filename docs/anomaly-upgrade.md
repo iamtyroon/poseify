@@ -26,6 +26,8 @@ One step at a time. Numbers here are measured, never estimated.
 | What | Before | After | How it was measured |
 |---|---|---|---|
 | OBJ export, mean vertex error | 21 cm | under 0.001 mm (worst vertex) | before: `female_teen_fit` as loaded; after: same figure, arm raised, against GPU skinning maths |
+| OBJ export, 60,000 vertices | 48.6 ms | 54.6 ms | strobe, 12 pairs: 9% slower (3% to 16%), the cost of correct skinning |
+| Opening the app, main-thread work | 202.7 ms | 191.0 ms | strobe, 18 pairs: 7% less (2% to 9%) |
 | Startup clip index | 2.59 MB | 0.71 MB | file size before compression |
 | Known advisories in dev tools | 7 | 0 | npm audit |
 | Linstock prop, file | 67.0 MB | 0.44 MB | simplified with baku, 2,187,264 to 16,000 triangles |
