@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { DepthPreview } from "../DepthPreview";
+import { loadMeshKernel } from "../../export/MeshKernel";
+
+beforeAll(loadMeshKernel);
 
 /**
  * Preview Depth state discipline.

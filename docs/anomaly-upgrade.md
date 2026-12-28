@@ -20,7 +20,8 @@ One step at a time. Numbers here are measured, never estimated.
   - [x] publish the simplified Linstock
 - [ ] 6. Export GLB, and a Bloodshot turntable template
 - [x] 7. Blood, compiled to WebAssembly
-  - [x] OBJ export rewritten (`tools/obj-writer`): same files to the byte on five posed figures, three props and a whole scene
+  - [x] OBJ export rewritten (`tools/mesh-kernel`): same files to the byte on five posed figures, three props and a whole scene
+  - [x] depth export's nearest and farthest point (`tools/mesh-kernel`): same numbers to the bit from 12 camera angles
   - [x] clip packer (`tools/clip-pack`): all 2,446 clips read back identical
   - [x] packed clips published, and the app plays them
 - [x] 8. baku: seven more heavy props (barrel and sundae kept as they were: one grew, one lost its shape)
@@ -45,3 +46,4 @@ One step at a time. Numbers here are measured, never estimated.
 | the same, once warmed up | 60.4 ms | 9.8 ms | median of 32 runs in Node; TypeScript doing the same steps takes 48.7 ms |
 | OBJ export in Blood, whole scene | 403 ms | 43 ms | five figures and three props, one run in Node |
 | Packing 98 clips, before gzip | 241 ms | 216 ms | median of 10 runs in Node, TypeScript against Blood |
+| Depth range in Blood, 228,657 vertices | 37.0 ms | 8.9 ms | median of 32 runs in Node; TypeScript doing the same steps takes 16.0 ms |

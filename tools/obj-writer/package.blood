@@ -1,6 +1,0 @@
-Package {
-    name: "obj_writer"
-    entry: "obj_writer.mesh_text"
-    ffi: Ffi { symbols: ["mesh_text"] }
-    toolchain: "0.0.25"
-}

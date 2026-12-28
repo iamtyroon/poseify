@@ -5,6 +5,7 @@
 // each other and with the Regular pass.
 
 import * as THREE from "three";
+import { meshKernel } from "./MeshKernel";
 
 export type RenderPass =
   | "regular"
@@ -80,25 +81,16 @@ export function createNormalMaterial(): THREE.MeshNormalMaterial {
   return new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
 }
 
-/** Nearest and farthest distance from the camera of anything visible. */
+/** Nearest and farthest distance from the camera of anything visible. Needs loadMeshKernel first. */
 export function depthRange(scene: THREE.Object3D, camera: THREE.Camera): [number, number] {
   scene.updateMatrixWorld(true);
   camera.updateMatrixWorld(true);
-  const v = new THREE.Vector3();
-  let near = Infinity;
-  let far = 0;
+  const kernel = meshKernel();
+  let range: [number, number] = [Infinity, 0];
   scene.traverseVisible((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const { count } = o.geometry.getAttribute("position");
-    for (let i = 0; i < count; i += 1) {
-      // Follows the posed skin, not the rest pose.
-      const depth = -o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z;
-      if (depth <= 0) continue;
-      near = Math.min(near, depth);
-      far = Math.max(far, depth);
-    }
+    if (o instanceof THREE.Mesh) range = kernel.depth(o, camera.matrixWorldInverse, range);
   });
-  return near < far ? [near, far] : [0, 1];
+  return range[0] < range[1] ? range : [0, 1];
 }
 
 /**

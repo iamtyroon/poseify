@@ -1,6 +1,10 @@
-// Writes the OBJ lines of one posed mesh. Runs in the browser as WebAssembly:
-// src/export/ObjWriter.ts loads it. Rebuild with `npm run obj:build`.
-namespace obj_writer
+// Work done on every vertex of a posed mesh: OBJ text and depth range. Runs in
+// the browser as WebAssembly: src/export/MeshKernel.ts loads it. Rebuild with
+// `npm run mesh:build`.
+//
+// `matrices` holds the world matrix and, for a skinned mesh, the bind matrix,
+// its inverse and one matrix per bone.
+namespace mesh_kernel
 
 /// A point moved by the 4x4 matrix starting at `at` (column by column, as three.js stores it).
 /// Same sums in the same order as Vector3.applyMatrix4, so the results are the same to the bit.
@@ -14,6 +18,29 @@ priv fn moved(m: [f64], at: u64, p: (f64, f64, f64)) -> (f64, f64, f64) {
         (e[1] * x + e[5] * y + e[9] * z + e[13]) * w,
         (e[2] * x + e[6] * y + e[10] * z + e[14]) * w,
     )
+}
+
+/// Where vertex `i` is in the world, following the posed skin.
+@inline(always)
+priv fn posed(points: [f32], joints: [u16], weights: [f32], matrices: [f64], i: u64) -> (f64, f64, f64) {
+    let p = (points[i * 3].to_f64(), points[i * 3 + 1].to_f64(), points[i * 3 + 2].to_f64())
+    if joints.len() > 0 {
+        let base = moved(matrices, 16, p)
+        let x: f64 = 0.0
+        let y: f64 = 0.0
+        let z: f64 = 0.0
+        for k in i * 4..i * 4 + 4 {
+            let weight = weights[k].to_f64()
+            if weight != 0.0 {
+                let (bx, by, bz) = moved(matrices, 48 + joints[k].to_u64() * 16, base)
+                x += bx * weight
+                y += by * weight
+                z += bz * weight
+            }
+        }
+        p = moved(matrices, 32, (x, y, z))
+    }
+    moved(matrices, 0, p)
 }
 
 @inline(always)
@@ -54,30 +81,12 @@ priv fn put_fixed(mut out: [u8], mut at: u64, value: f32) {
 }
 
 /// Fills `out` with a `v` line per vertex and an `f` line per triangle; returns the bytes written.
-/// `matrices` holds the world matrix and, for a skinned mesh, the bind matrix, its inverse and
-/// one matrix per bone. `first` is the number of the mesh's first vertex in the file.
+/// `first` is the number of the mesh's first vertex in the file.
 @export("mesh_text")
 pub fn mesh_text(points: [f32], triangles: [u32], joints: [u16], weights: [f32], matrices: [f64], first: u32, mut out: [u8]) -> u32 {
     let at: u64 = 0
     for i in 0..points.len() / 3 {
-        let p = (points[i * 3].to_f64(), points[i * 3 + 1].to_f64(), points[i * 3 + 2].to_f64())
-        if joints.len() > 0 {
-            let base = moved(matrices, 16, p)
-            let x: f64 = 0.0
-            let y: f64 = 0.0
-            let z: f64 = 0.0
-            for k in i * 4..i * 4 + 4 {
-                let weight = weights[k].to_f64()
-                if weight != 0.0 {
-                    let (bx, by, bz) = moved(matrices, 48 + joints[k].to_u64() * 16, base)
-                    x += bx * weight
-                    y += by * weight
-                    z += bz * weight
-                }
-            }
-            p = moved(matrices, 32, (x, y, z))
-        }
-        let (x, y, z) = moved(matrices, 0, p)
+        let (x, y, z) = posed(points, joints, weights, matrices, i)
         put(mut out, mut at, 118)
         put(mut out, mut at, 32)
         put_fixed(mut out, mut at, x.to_f32())
@@ -96,6 +105,24 @@ pub fn mesh_text(points: [f32], triangles: [u32], joints: [u16], weights: [f32],
         put(mut out, mut at, 10)
     }
     at.to_u32()
+}
+
+/// Widens `range` (nearest, farthest) to take in every vertex in front of the camera.
+/// `view` is the camera's inverse world matrix.
+@export("mesh_depth")
+pub fn mesh_depth(points: [f32], joints: [u16], weights: [f32], matrices: [f64], view: [f64], mut range: [f64]) {
+    let near = range[0]
+    let far = range[1]
+    for i in 0..points.len() / 3 {
+        let (_, _, z) = moved(view, 0, posed(points, joints, weights, matrices, i))
+        let depth = -z
+        if depth > 0.0 {
+            if depth < near { near = depth }
+            if depth > far { far = depth }
+        }
+    }
+    range[0] = near
+    range[1] = far
 }
 
 /// The expected lines are what JavaScript prints for the same numbers.

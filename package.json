@@ -18,7 +18,7 @@
     "thumbs:build": "node tools/build-thumbs.ts",
     "clips:pack": "node tools/clip-pack/main.ts",
     "clips:build-packer": "cd tools/clip-pack && blood build clip_pack.pack_clip --target wasm32-unknown-unknown --emit cdylib --release -o pack.wasm",
-    "obj:build": "cd tools/obj-writer && blood build obj_writer.mesh_text --target wasm32-unknown-unknown --emit cdylib --release -o ../../src/export/obj-writer.wasm"
+    "mesh:build": "cd tools/mesh-kernel && blood build mesh_kernel.mesh_text --target wasm32-unknown-unknown --emit cdylib --release -o ../../src/export/mesh-kernel.wasm"
   },
   "dependencies": {
     "three": "^0.169.0"

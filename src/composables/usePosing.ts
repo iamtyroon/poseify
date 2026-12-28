@@ -42,6 +42,7 @@ import {
   type ExportResult,
 } from "../export/Exporter";
 import type { RenderPass } from "../export/RenderPasses";
+import { loadMeshKernel } from "../export/MeshKernel";
 import { exportSceneObj, type SceneObjSource } from "../export/ObjExport";
 import { exportSceneGlb } from "../export/GlbExport";
 import type { ObjExportResult } from "../export/Exporter";
@@ -1136,14 +1137,15 @@ export function usePosing() {
   // Live depth preview: iterate on a composition's depth without exporting.
   const depthPreview = ref(false);
 
-  function setDepthPreview(on: boolean): void {
+  async function setDepthPreview(on: boolean): Promise<void> {
+    if (on && !(await orExportError(loadMeshKernel()))) return;
     const vp = viewport.value;
     if (!vp) return;
     depthPreview.value = vp.setDepthPreview(on);
   }
 
-  function toggleDepthPreview(): void {
-    setDepthPreview(!depthPreview.value);
+  function toggleDepthPreview(): Promise<void> {
+    return setDepthPreview(!depthPreview.value);
   }
   const exportTransparent = ref(usePreferences().prefs.value.exportTransparencyDefault);
 
@@ -1174,6 +1176,7 @@ export function usePosing() {
     exporting.value = true;
     exportError.value = null;
     try {
+      if (passes.includes("depth")) await loadMeshKernel();
       // Same shape as the view, so nothing is stretched or cropped; the chosen
       // size is the longer side.
       const { aspect } = vp.camera;

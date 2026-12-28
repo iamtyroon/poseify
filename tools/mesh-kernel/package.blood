@@ -1,0 +1,6 @@
+Package {
+    name: "mesh_kernel"
+    entry: "mesh_kernel.mesh_text"
+    ffi: Ffi { symbols: ["mesh_text", "mesh_depth"] }
+    toolchain: "0.0.25"
+}

@@ -2,10 +2,10 @@
 //
 // OBJ is the interchange format artists use to bring a pose into Blender or
 // ZBrush for sculpting, so the exported mesh must carry the *posed* vertex
-// positions, not the rest pose. ObjWriter does that part.
+// positions, not the rest pose. MeshKernel does that part.
 
 import * as THREE from "three";
-import { loadObjWriter, type ObjWriter } from "./ObjWriter";
+import { loadMeshKernel, type MeshKernel } from "./MeshKernel";
 
 export interface ObjExportOptions {
   name?: string;
@@ -23,10 +23,10 @@ function meshesIn(root: THREE.Object3D): THREE.Mesh[] {
 }
 
 /** Each mesh's lines. Vertices are numbered from `first` on, because OBJ counts across the whole file. */
-function meshTexts(write: ObjWriter, meshes: THREE.Mesh[], first: number): { texts: string[]; next: number } {
+function meshTexts(kernel: MeshKernel, meshes: THREE.Mesh[], first: number): { texts: string[]; next: number } {
   let next = first;
   const texts = meshes.map((mesh) => {
-    const text = write(mesh, next);
+    const text = kernel.objText(mesh, next);
     next += mesh.geometry.getAttribute("position").count;
     return text;
   });
@@ -35,9 +35,9 @@ function meshTexts(write: ObjWriter, meshes: THREE.Mesh[], first: number): { tex
 
 /** Serialise an Object3D subtree to OBJ text, posed and placed as it is in the scene. */
 export async function exportObj(root: THREE.Object3D, { name = "poseify" }: ObjExportOptions = {}): Promise<string> {
-  const write = await loadObjWriter();
+  const kernel = await loadMeshKernel();
   const meshes = meshesIn(root);
-  const { texts } = meshTexts(write, meshes, 1);
+  const { texts } = meshTexts(kernel, meshes, 1);
   return `# Poseify export\no ${name}\n${texts.map((text, i) => `o ${meshes[i].name || name}\n${text}`).join("")}`;
 }
 
@@ -51,11 +51,11 @@ export async function exportSceneObj(
   sources: readonly SceneObjSource[],
   { name = "scene" }: ObjExportOptions = {},
 ): Promise<string> {
-  const write = await loadObjWriter();
+  const kernel = await loadMeshKernel();
   const out = [`# Poseify scene export\no ${name}\n`];
   let first = 1;
   for (const source of sources) {
-    const { texts, next } = meshTexts(write, meshesIn(source.root), first);
+    const { texts, next } = meshTexts(kernel, meshesIn(source.root), first);
     // An object with no geometry is skipped rather than emitted as an empty
     // group, so a hidden or unloaded prop leaves no stub in the file.
     if (next > first) out.push(`# ${source.name}\n`, ...texts);
