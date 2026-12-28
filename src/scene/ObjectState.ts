@@ -245,6 +245,9 @@ export class ObjectController {
       setObjectColor(root, color);
       setObjectColor(clone, color);
     }
+    // A held prop's own transform is in its bone's space; the copy stands free.
+    root.updateWorldMatrix(true, false);
+    root.matrixWorld.decompose(clone.position, clone.quaternion, clone.scale);
     clone.position.x += offsetX;
     const source = root.userData as {
       posifyHidden?: boolean;

@@ -63,35 +63,22 @@ export function attachPropToBone(
 /**
  * Pull a prop back out of the rig and leave it standing in the world.
  *
- * Re-parents to whatever held the bone, so a prop nested inside a figure's
- * root lands back in the scene rather than being dropped at the origin.
+ * Re-parents to the top of the tree (the scene), never to a parent bone, which
+ * would leave the prop riding the figure in the bone's units.
  * Returns false when the prop was not on a bone, so the caller can tell the
  * difference between "detached" and "was never attached".
  */
 export function detachPropFromBone(propRoot: THREE.Object3D): boolean {
   const parent = propRoot.parent;
   if (!parent || !(parent as THREE.Bone).isBone) return false;
-  propRoot.updateMatrixWorld(true);
+  parent.updateWorldMatrix(true, false);
 
-  // The prop's world matrix is the thing worth keeping. Where it goes next is
-  // the bone's own parent, so a prop inside a figure root stays inside it.
-  const next = parent.parent;
-  const worldMatrix = propRoot.matrixWorld.clone();
-  parent.remove(propRoot);
+  let top: THREE.Object3D = parent;
+  while (top.parent) top = top.parent;
 
-  if (next) {
-    next.updateMatrixWorld(true);
-    const localMatrix = next
-      .matrixWorld.clone()
-      .invert()
-      .multiply(worldMatrix);
-    localMatrix.decompose(propRoot.position, propRoot.quaternion, propRoot.scale);
-    next.add(propRoot);
-  } else {
-    const decomposed = new THREE.Matrix4();
-    decomposed.copy(worldMatrix);
-    decomposed.decompose(propRoot.position, propRoot.quaternion, propRoot.scale);
-  }
+  propRoot.removeFromParent();
+  propRoot.applyMatrix4(parent.matrixWorld);
+  if (top !== parent) top.attach(propRoot);
   propRoot.updateMatrixWorld(true);
   return true;
 }

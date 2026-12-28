@@ -311,6 +311,11 @@ export function usePosing() {
     return posed;
   }
 
+  /** Whether this prop is pinned to one of this figure's joints. */
+  function isHolding(model: PosedModel, prop: PlacedProp): boolean {
+    return !!prop.attach && model.skeleton.getBone(prop.attach.bone) === prop.root.parent;
+  }
+
   /** Replace the selected figure, keeping its pose, place and attached props. */
   async function swapSelectedModel(config: CatalogEntry): Promise<PosedModel> {
     const old = models.value.find((m) => m.instanceId === selectedObjectId.value);
@@ -321,7 +326,7 @@ export function usePosing() {
       next.root.updateMatrixWorld(true);
       next.skeleton.applyPose(old.skeleton.getPose());
       for (const prop of props.value) {
-        if (!prop.attach || old.skeleton.getBone(prop.attach.bone) !== prop.root.parent) continue;
+        if (!prop.attach || !isHolding(old, prop)) continue;
         if (applySavedAttach(prop.root, next.skeleton.getBone(prop.attach.bone), prop.attach)) continue;
         viewport.value?.scene.attach(prop.root);
         prop.attach = null;
@@ -368,6 +373,12 @@ export function usePosing() {
       models.value.find((m) => m.instanceId === id) ??
       models.value.find((m) => m.config.id === id);
     if (!posed || !vp) return;
+    for (const prop of props.value) {
+      if (!isHolding(posed, prop)) continue;
+      detachPropFromBone(prop.root);
+      prop.attach = null;
+      triggerRef(props);
+    }
     vp.scene.remove(posed.root);
     models.value = models.value.filter((m) => m.instanceId !== posed.instanceId);
     anchors.value = anchors.value.filter((a) => a.figure !== posed.instanceId);
@@ -1716,9 +1727,8 @@ export function usePosing() {
     const vp = viewport.value;
     const placed = props.value.find((p) => p.id === id);
     if (!placed || !vp) return;
-    // An attached prop is a child of a bone, not of the scene, so removing it
-    // from the scene would silently leave it riding the figure.
-    if (!detachPropFromBone(placed.root)) vp.scene.remove(placed.root);
+    // An attached prop is a child of a bone, not of the scene.
+    placed.root.removeFromParent();
     if (attachModeFor.value === id) stopAttachMode();
     props.value = props.value.filter((p) => p.id !== id);
     anchors.value = anchors.value.filter((a) => a.target.kind !== "prop" || a.target.id !== id);
@@ -1787,7 +1797,6 @@ export function usePosing() {
       detachPropFromBone(placed.root);
       placed.attach = null;
       triggerRef(props);
-      viewport.value?.scene.add(placed.root);
       stopAttachMode();
       attachError.value = null;
       attachStatus.value = `${placed.config.name} detached`;
@@ -2099,7 +2108,7 @@ export function usePosing() {
           scale: [p.root.scale.x, p.root.scale.y, p.root.scale.z],
         },
         state: readObjectState(p.root),
-        attach: p.attach ?? undefined,
+        attach: p.attach ? { ...p.attach, model: models.value.findIndex((m) => isHolding(m, p)) } : undefined,
       })),
       camera: vp
         ? {
@@ -2189,6 +2198,8 @@ export function usePosing() {
 
     sceneName.value = state.name || "Untitled";
     const missing: string[] = [];
+    // By saved entry, not position: a figure that fails to load shifts the rest.
+    const loaded = new Map<SceneState["models"][number], PosedModel>();
 
     for (const spec of state.models) {
       const config = findModel(spec.id) ?? uploadedConfigs.get(spec.id);
@@ -2214,15 +2225,14 @@ export function usePosing() {
         });
         const pose = spec.poseSpace === "absolute" ? skeleton.fromAbsolute(spec.pose) : spec.pose;
         skeleton.applyPose(pose, spec.rootOffset, spec.rootPosition, spec.rootScale);
-        models.value = [
-          ...models.value,
-          {
-            config,
-            skeleton,
-            root: built.root,
-            instanceId: live?.instanceId ?? nextInstanceId(config.id),
-          },
-        ];
+        const posed: PosedModel = {
+          config,
+          skeleton,
+          root: built.root,
+          instanceId: live?.instanceId ?? nextInstanceId(config.id),
+        };
+        models.value = [...models.value, posed];
+        loaded.set(spec, posed);
       } catch (err) {
         // Surface why a model failed rather than only reporting it missing:
         // a silently empty scene is the hardest kind of bug to diagnose.
@@ -2268,10 +2278,11 @@ export function usePosing() {
       // Re-pin to the recorded joint. Models load before props in this
       // function, so the bone exists by the time an attach is applied.
       if (spec.attach) {
-        const owner = models.value.find(
-          (m) => m.skeleton.getBone(spec.attach!.bone) !== undefined,
-        );
-        const bone = owner?.skeleton.getBone(spec.attach.bone);
+        const { bone: boneName, model } = spec.attach;
+        const owner = model === undefined
+          ? models.value.find((m) => m.skeleton.getBone(boneName) !== undefined)
+          : loaded.get(state.models[model]);
+        const bone = owner?.skeleton.getBone(boneName);
         if (bone && applySavedAttach(root, bone, spec.attach)) {
           placedProp.attach = spec.attach;
           root.userData.lastAttachBone = spec.attach.bone;

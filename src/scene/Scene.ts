@@ -71,6 +71,8 @@ export interface SceneProp {
 export interface PropAttach {
   bone: string;
   offset: [number, number, number];
+  /** Index in the scene's models of the figure holding it. Absent in older scenes. */
+  model?: number;
 }
 
 export interface SceneCamera {
@@ -262,6 +264,7 @@ export function parseScene(text: string): SceneState | null {
             attach.offset[1] as number,
             attach.offset[2] as number,
           ],
+          ...(Number.isInteger(attach.model) && { model: attach.model }),
         };
       }
       props.push(prop);
