@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/@hona/strobe/schema/strobe.v1.json",
+  "build": {
+    "command": "npm ci --prefer-offline --no-audit --no-fund && npx vite build"
+  },
+  "serve": {
+    // or the project's own: "command": "npm run preview -- --port {port}" (a server of the build, never a dev server)
+    "command": "bun perf/serve.ts {port}"
+  }
+}
